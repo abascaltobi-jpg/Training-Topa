@@ -1,7 +1,8 @@
-// Cuerpo → Antropometría: estudios con pliegues, perímetros y composición corporal.
+// Cuerpo → Antropometría: estudios ISAK con el mismo formato que el informe ISAKMetry.
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format";
+import { derive, type Derived, type Study } from "@/lib/isak";
 import { addAnthropometry, deleteAnthropometry } from "../../actions";
 import { ActionForm, DeleteButton, Field } from "@/components/forms";
 import { TrendChart, type Point } from "@/components/TrendChart";
@@ -10,46 +11,78 @@ import { Card, PageHeader, Stat } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Antropometría" };
 
+// Nombres iguales a los del informe de tu antropometrista
+const BASIC = [["weight_kg", "Masa corporal", "kg"], ["height_cm", "Talla", "cm"]] as const;
 const SKINFOLDS = [
-  ["sf_triceps", "Tríceps"], ["sf_subscapular", "Subescapular"], ["sf_biceps", "Bíceps"],
-  ["sf_iliac_crest", "Cresta ilíaca"], ["sf_supraspinale", "Supraespinal"], ["sf_abdominal", "Abdominal"],
-  ["sf_thigh", "Muslo frontal"], ["sf_calf", "Pantorrilla medial"],
+  ["sf_triceps", "Tríceps"], ["sf_subscapular", "Subescapular"], ["sf_supraspinale", "Supraespinal"],
+  ["sf_abdominal", "Abdominal"], ["sf_thigh", "Muslo"], ["sf_calf", "Pierna"],
 ] as const;
 const GIRTHS = [
-  ["g_arm_relaxed", "Brazo relajado"], ["g_arm_flexed", "Brazo flexionado"], ["g_waist", "Cintura"],
-  ["g_hip", "Cadera"], ["g_thigh", "Muslo medio"], ["g_calf", "Pantorrilla"],
+  ["g_arm_relaxed", "Brazo relajado"], ["g_arm_flexed", "Brazo flexionado y contraído"], ["g_waist", "Cintura"],
+  ["g_hip", "Caderas"], ["g_thigh", "Muslo medio"], ["g_calf", "Pierna"],
 ] as const;
-const RESULTS = [
-  ["body_fat_pct", "% grasa", "%"], ["muscle_mass_kg", "Masa muscular", "kg"],
-  ["adipose_mass_kg", "Masa adiposa", "kg"], ["bone_mass_kg", "Masa ósea", "kg"],
+const COMPOSITION = [
+  ["fat_mass_kg", "Masa grasa (Faulkner)"], ["fat_free_mass_kg", "Masa libre de grasa"],
+  ["adipose_tissue_kg", "Tejido adiposo (Kerr)"], ["muscle_tissue_kg", "Tejido muscular (Lee)"],
 ] as const;
 
-type Row = Record<string, number | null> & { id: string; date: string; evaluator: string | null; notes: string | null };
+type Row = Study & { id: string; date: string; evaluator: string | null; notes: string | null; d: Derived };
+type Line = { label: string; get: (r: Row) => number | null; dec: number; strong?: boolean; ref?: string };
+type Section = { title: string; lines: Line[] };
+
+const SECTIONS: Section[] = [
+  { title: "Medidas básicas", lines: BASIC.map(([k, l, u]) => ({ label: `${l} (${u})`, get: (r) => r[k], dec: 1 })) },
+  { title: "Pliegues", lines: [
+    ...SKINFOLDS.map(([k, l]) => ({ label: `${l} (mm)`, get: (r: Row) => r[k], dec: 1 })),
+    { label: "Sumatorio de 6 pliegues (mm)", get: (r) => r.d.sum6, dec: 1, strong: true },
+  ] },
+  { title: "Perímetros", lines: GIRTHS.map(([k, l]) => ({ label: `${l} (cm)`, get: (r) => r[k], dec: 1 })) },
+  { title: "Composición corporal", lines: [
+    { label: "Masa grasa (kg)", get: (r) => r.fat_mass_kg, dec: 2 },
+    { label: "Masa grasa (%)", get: (r) => r.d.fatPct, dec: 2 },
+    { label: "Masa libre de grasa (kg)", get: (r) => r.fat_free_mass_kg, dec: 2 },
+    { label: "Tejido adiposo (kg)", get: (r) => r.adipose_tissue_kg, dec: 2 },
+    { label: "Tejido adiposo (%)", get: (r) => r.d.adiposePct, dec: 2 },
+    { label: "Tejido muscular (kg)", get: (r) => r.muscle_tissue_kg, dec: 2, strong: true },
+    { label: "Tejido muscular (%)", get: (r) => r.d.musclePct, dec: 2 },
+    { label: "Otros tejidos (%)", get: (r) => r.d.otherTissuePct, dec: 2 },
+    { label: "Índice adiposo muscular", get: (r) => r.d.adiposeMuscleIndex, dec: 2, strong: true },
+  ] },
+  { title: "Muscularidad", lines: [
+    { label: "Brazo corregido (cm)", get: (r) => r.d.armCorrected, dec: 2 },
+    { label: "Muslo corregido (cm)", get: (r) => r.d.thighCorrected, dec: 2 },
+    { label: "Pierna corregida (cm)", get: (r) => r.d.calfCorrected, dec: 2 },
+    { label: "Brazo flexionado − relajado (cm)", get: (r) => r.d.armFlexedMinusRelaxed, dec: 1 },
+  ] },
+  { title: "Índices de salud", lines: [
+    { label: "Índice cintura cadera", get: (r) => r.d.waistHip, dec: 2, ref: "< 1,00" },
+    { label: "Índice de conicidad", get: (r) => r.d.conicity, dec: 2, ref: "< 1,4" },
+    { label: "Índice cintura talla", get: (r) => r.d.waistHeight, dec: 2, ref: "< 0,50" },
+    { label: "IMC (kg/m²)", get: (r) => r.d.bmi, dec: 1, ref: "18,5–24,9*" },
+    { label: "Índice de distribución grasa", get: (r) => r.d.fatDistribution, dec: 2 },
+  ] },
+];
+
+const NUMERIC_KEYS = [...BASIC.map((b) => b[0]), ...SKINFOLDS.map((s) => s[0]), ...GIRTHS.map((g) => g[0]), ...COMPOSITION.map((c) => c[0])];
 
 export default async function AntropometriaPage() {
   const supabase = await createClient();
   const { data } = await supabase.from("anthropometry").select("*").order("measured_on", { ascending: true });
 
   const rows: Row[] = (data ?? []).map((r) => {
-    const out: Row = { id: r.id, date: r.measured_on, evaluator: r.evaluator, notes: r.notes };
-    for (const [k, v] of Object.entries(r)) {
-      if (!["id", "user_id", "measured_on", "evaluator", "notes", "created_at"].includes(k)) out[k] = toNum(v);
-    }
-    return out;
+    const s = Object.fromEntries(NUMERIC_KEYS.map((k) => [k, toNum(r[k])])) as Study;
+    return { ...s, id: r.id, date: r.measured_on, evaluator: r.evaluator, notes: r.notes, d: derive(s) };
   });
-  const series = (key: string): Point[] =>
-    rows.filter((r) => r[key] !== null).map((r) => ({ date: r.date, value: r[key] as number }));
-  const lastTwo = (key: string) => {
-    const s = series(key);
-    const a = s.at(-1)?.value ?? null;
-    const b = s.at(-2)?.value ?? null;
-    return { value: a, delta: a !== null && b !== null ? a - b : null };
+  const latest = rows.at(-1);
+  const prev = rows.at(-2);
+  const series = (get: (r: Row) => number | null): Point[] =>
+    rows.flatMap((r) => { const v = get(r); return v === null ? [] : [{ date: r.date, value: v }]; });
+  const delta = (get: (r: Row) => number | null, dec = 1) => {
+    if (!latest || !prev) return "Sin estudio anterior";
+    const a = get(latest), b = get(prev);
+    return a === null || b === null ? "Sin estudio anterior" : `${fmtDelta(a - b, dec)} vs. ${shortDate(prev.date)}`;
   };
-  const sum6 = lastTwo("sum_6_skinfolds");
-  const fat = lastTwo("body_fat_pct");
-  const muscle = lastTwo("muscle_mass_kg");
-  const waist = lastTwo("g_waist");
-  const vsPrev = (d: number | null) => (d === null ? "Sin estudio anterior" : `${fmtDelta(d)} vs. estudio anterior`);
+  const cols = [...rows].reverse(); // el más reciente primero, como en el informe
 
   return (
     <>
@@ -57,36 +90,95 @@ export default async function AntropometriaPage() {
       <Tabs items={CUERPO_TABS} active="/cuerpo/antropometria" />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Suma 6 pliegues" value={fmt(sum6.value)} unit="mm" hint={vsPrev(sum6.delta)} />
-        <Stat label="% grasa" value={fmt(fat.value)} unit="%" hint={vsPrev(fat.delta)} />
-        <Stat label="Masa muscular" value={fmt(muscle.value)} unit="kg" hint={vsPrev(muscle.delta)} />
-        <Stat label="Cintura" value={fmt(waist.value)} unit="cm" hint={vsPrev(waist.delta)} />
+        <Stat label="Sumatorio 6 pliegues" value={fmt(latest?.d.sum6)} unit="mm" hint={delta((r) => r.d.sum6)} />
+        <Stat label="Tejido muscular" value={fmt(latest?.muscle_tissue_kg, 2)} unit="kg"
+          hint={latest?.d.musclePct != null ? `${fmt(latest.d.musclePct)}% · ${delta((r) => r.muscle_tissue_kg, 2)}` : delta((r) => r.muscle_tissue_kg, 2)} />
+        <Stat label="Tejido adiposo" value={fmt(latest?.adipose_tissue_kg, 2)} unit="kg"
+          hint={latest?.d.adiposePct != null ? `${fmt(latest.d.adiposePct)}% · ${delta((r) => r.adipose_tissue_kg, 2)}` : delta((r) => r.adipose_tissue_kg, 2)} />
+        <Stat label="Índice adiposo muscular" value={fmt(latest?.d.adiposeMuscleIndex, 2)}
+          hint={`Menor = más eficiente · ${delta((r) => r.d.adiposeMuscleIndex, 2)}`} />
       </div>
 
       <div className="mb-6 grid gap-3 lg:grid-cols-3">
-        <Card title="Suma de 6 pliegues (mm)"><TrendChart data={series("sum_6_skinfolds")} unit="mm" height={180} /></Card>
-        <Card title="% grasa"><TrendChart data={series("body_fat_pct")} unit="%" height={180} /></Card>
-        <Card title="Masa muscular (kg)"><TrendChart data={series("muscle_mass_kg")} unit="kg" height={180} /></Card>
+        <Card title="Sumatorio de 6 pliegues (mm)"><TrendChart data={series((r) => r.d.sum6)} unit="mm" height={180} /></Card>
+        <Card title="Tejido muscular (kg)"><TrendChart data={series((r) => r.muscle_tissue_kg)} unit="kg" decimals={2} height={180} /></Card>
+        <Card title="Índice adiposo muscular"><TrendChart data={series((r) => r.d.adiposeMuscleIndex)} unit="" decimals={2} height={180} /></Card>
       </div>
 
-      <Card title="Cargar estudio" className="mb-6">
+      <Card title="Comparativo de estudios" className="mb-6">
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted">Todavía no cargaste estudios.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-sm tabular-nums">
+              <thead className="text-xs text-muted">
+                <tr>
+                  <th className="sticky left-0 bg-panel py-2 pr-4 text-left font-normal" />
+                  {cols.map((r, i) => (
+                    <th key={r.id} className="py-2 pr-4 text-right font-normal">
+                      <span className={i === 0 ? "text-foreground" : ""}>{shortDate(r.date)}</span>
+                    </th>
+                  ))}
+                  {prev && <th className="py-2 pr-4 text-right font-normal">Diferencia</th>}
+                  <th className="py-2 text-right font-normal">Rango saludable</th>
+                </tr>
+              </thead>
+              {SECTIONS.map((sec) => (
+                <tbody key={sec.title}>
+                  <tr><td colSpan={cols.length + 3} className="sticky left-0 bg-panel pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-accent">{sec.title}</td></tr>
+                  {sec.lines.map((ln) => {
+                    const a = latest ? ln.get(latest) : null, b = prev ? ln.get(prev) : null;
+                    return (
+                      <tr key={ln.label} className="border-t border-line">
+                        <td className={`sticky left-0 bg-panel py-1.5 pr-4 ${ln.strong ? "font-medium" : "text-muted"}`}>{ln.label}</td>
+                        {cols.map((r, i) => (
+                          <td key={r.id} className={`py-1.5 pr-4 text-right ${ln.strong || i === 0 ? "font-medium" : "text-muted"}`}>{fmt(ln.get(r), ln.dec)}</td>
+                        ))}
+                        {prev && <td className="py-1.5 pr-4 text-right text-muted">{a !== null && b !== null ? fmtDelta(a - b, ln.dec) : "—"}</td>}
+                        <td className="py-1.5 text-right text-muted">{ln.ref ?? ""}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              ))}
+              <tbody>
+                <tr className="border-t border-line">
+                  <td className="sticky left-0 bg-panel py-2 pr-4 text-xs text-muted">Evaluador</td>
+                  {cols.map((r) => <td key={r.id} className="py-2 pr-4 text-right text-xs text-muted">{r.evaluator ?? "—"}</td>)}
+                  <td colSpan={2} />
+                </tr>
+                <tr>
+                  <td className="sticky left-0 bg-panel" />
+                  {cols.map((r) => <td key={r.id} className="py-1 pr-2"><div className="flex justify-end"><DeleteButton action={deleteAnthropometry} id={r.id} /></div></td>)}
+                  <td colSpan={2} />
+                </tr>
+              </tbody>
+            </table>
+            <p className="mt-3 text-xs text-muted">
+              * El IMC no distingue músculo de grasa: en deportistas con mucha masa muscular suele marcar &quot;sobrepeso&quot; sin que lo sea.
+              Los porcentajes y los índices se calculan solos a partir de las medidas, con las mismas fórmulas del informe ISAK.
+            </p>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Cargar estudio nuevo">
         <p className="mb-4 text-xs text-muted">
-          Copiá los valores del informe de tu antropometrista. Todo es opcional salvo la fecha: cargá lo que tengas.
-          La suma de 6 pliegues (tríceps, subescapular, supraespinal, abdominal, muslo y pantorrilla) se calcula sola.
+          Copiá los valores de la columna &quot;Resultados&quot; del informe, en el mismo orden. Todo es opcional salvo la fecha.
+          Los porcentajes, el sumatorio y los índices se calculan solos.
         </p>
         <ActionForm action={addAnthropometry} submitLabel="Guardar estudio">
           <fieldset className="mb-5">
-            <legend className="mb-2 text-sm font-medium">Datos generales</legend>
+            <legend className="mb-2 text-sm font-medium">Medidas básicas</legend>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Field name="measured_on" label="Fecha" type="date" defaultValue={todayISO()} required />
-              <Field name="evaluator" label="Evaluador" type="text" placeholder="Nombre" />
-              <Field name="weight_kg" label="Peso" unit="kg" />
-              <Field name="height_cm" label="Talla" unit="cm" />
+              <Field name="evaluator" label="Evaluado por" type="text" defaultValue={latest?.evaluator ?? undefined} />
+              {BASIC.map(([k, l, u]) => <Field key={k} name={k} label={l} unit={u} />)}
             </div>
           </fieldset>
           <fieldset className="mb-5">
-            <legend className="mb-2 text-sm font-medium">Pliegues cutáneos (mm)</legend>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <legend className="mb-2 text-sm font-medium">Pliegues (mm)</legend>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
               {SKINFOLDS.map(([k, l]) => <Field key={k} name={k} label={l} />)}
             </div>
           </fieldset>
@@ -97,57 +189,13 @@ export default async function AntropometriaPage() {
             </div>
           </fieldset>
           <fieldset>
-            <legend className="mb-2 text-sm font-medium">Resultados del informe</legend>
+            <legend className="mb-2 text-sm font-medium">Composición corporal (kg)</legend>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {RESULTS.map(([k, l, u]) => <Field key={k} name={k} label={l} unit={u} />)}
-              <Field name="notes" label="Notas" type="text" className="col-span-2 md:col-span-4" placeholder="Método usado, observaciones…" />
+              {COMPOSITION.map(([k, l]) => <Field key={k} name={k} label={l} unit="kg" />)}
+              <Field name="notes" label="Notas" type="text" className="col-span-2 md:col-span-4" placeholder="Observaciones" />
             </div>
           </fieldset>
         </ActionForm>
-      </Card>
-
-      <Card title="Historial de estudios">
-        {rows.length === 0 ? (
-          <p className="text-sm text-muted">Todavía no cargaste estudios.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-sm tabular-nums">
-              <thead className="text-xs text-muted">
-                <tr className="text-left">
-                  <th className="sticky left-0 bg-panel py-2 pr-4 font-normal">Medida</th>
-                  {[...rows].reverse().map((r) => (
-                    <th key={r.id} className="py-2 pr-4 text-right font-normal">
-                      <div className="text-foreground">{shortDate(r.date)}</div>
-                      {r.evaluator && <div>{r.evaluator}</div>}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ["weight_kg", "Peso (kg)"], ["height_cm", "Talla (cm)"],
-                  ...SKINFOLDS.map(([k, l]) => [k, `${l} (mm)`]),
-                  ["sum_6_skinfolds", "Suma 6 pliegues (mm)"],
-                  ...GIRTHS.map(([k, l]) => [k, `${l} (cm)`]),
-                  ...RESULTS.map(([k, l, u]) => [k, `${l} (${u})`]),
-                ].map(([k, l]) => (
-                  <tr key={k} className="border-t border-line">
-                    <td className={`sticky left-0 bg-panel py-1.5 pr-4 ${k === "sum_6_skinfolds" ? "font-medium" : "text-muted"}`}>{l}</td>
-                    {[...rows].reverse().map((r) => (
-                      <td key={r.id} className={`py-1.5 pr-4 text-right ${k === "sum_6_skinfolds" ? "font-medium" : ""}`}>{fmt(r[k])}</td>
-                    ))}
-                  </tr>
-                ))}
-                <tr className="border-t border-line">
-                  <td className="sticky left-0 bg-panel" />
-                  {[...rows].reverse().map((r) => (
-                    <td key={r.id} className="py-1 text-right"><div className="flex justify-end"><DeleteButton action={deleteAnthropometry} id={r.id} /></div></td>
-                  ))}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
       </Card>
     </>
   );

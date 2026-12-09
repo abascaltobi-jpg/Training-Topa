@@ -55,8 +55,8 @@ export async function addWeighIn(_prev: ActionResult, fd: FormData): Promise<Act
       measured_on: date(fd, "measured_on"),
       weight_kg: num(fd, "weight_kg", "Peso", 20, 300, true),
       body_fat_pct: num(fd, "body_fat_pct", "% grasa", 2, 70),
-      muscle_mass_kg: num(fd, "muscle_mass_kg", "Masa muscular", 1, 200),
-      water_pct: num(fd, "water_pct", "% agua", 20, 80),
+      muscle_pct: num(fd, "muscle_pct", "% músculo", 5, 70),
+      visceral_fat: num(fd, "visceral_fat", "Grasa visceral", 1, 30),
       notes: text(fd, "notes"),
     };
     const supabase = await createClient();
@@ -64,8 +64,8 @@ export async function addWeighIn(_prev: ActionResult, fd: FormData): Promise<Act
   });
 }
 
-// ───────────── Antropometría ─────────────
-const SKINFOLDS = ["sf_triceps", "sf_subscapular", "sf_biceps", "sf_iliac_crest", "sf_supraspinale", "sf_abdominal", "sf_thigh", "sf_calf"];
+// ───────────── Antropometría (formato ISAKMetry Express) ─────────────
+const SKINFOLDS = ["sf_triceps", "sf_subscapular", "sf_supraspinale", "sf_abdominal", "sf_thigh", "sf_calf"];
 const GIRTHS = ["g_arm_relaxed", "g_arm_flexed", "g_waist", "g_hip", "g_thigh", "g_calf"];
 
 export async function addAnthropometry(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -73,18 +73,18 @@ export async function addAnthropometry(_prev: ActionResult, fd: FormData): Promi
     const row: Record<string, unknown> = {
       measured_on: date(fd, "measured_on"),
       evaluator: text(fd, "evaluator"),
-      weight_kg: num(fd, "weight_kg", "Peso", 20, 300),
+      weight_kg: num(fd, "weight_kg", "Masa corporal", 20, 300),
       height_cm: num(fd, "height_cm", "Talla", 100, 250),
-      body_fat_pct: num(fd, "body_fat_pct", "% grasa", 2, 70),
-      muscle_mass_kg: num(fd, "muscle_mass_kg", "Masa muscular", 1, 200),
-      adipose_mass_kg: num(fd, "adipose_mass_kg", "Masa adiposa", 1, 200),
-      bone_mass_kg: num(fd, "bone_mass_kg", "Masa ósea", 1, 50),
+      fat_mass_kg: num(fd, "fat_mass_kg", "Masa grasa", 0.5, 200),
+      fat_free_mass_kg: num(fd, "fat_free_mass_kg", "Masa libre de grasa", 10, 250),
+      adipose_tissue_kg: num(fd, "adipose_tissue_kg", "Tejido adiposo", 0.5, 200),
+      muscle_tissue_kg: num(fd, "muscle_tissue_kg", "Tejido muscular", 5, 200),
       notes: text(fd, "notes"),
     };
     for (const k of SKINFOLDS) row[k] = num(fd, k, "Pliegue", 1, 80);
     for (const k of GIRTHS) row[k] = num(fd, k, "Perímetro", 10, 200);
-    const filled = Object.entries(row).filter(([k, v]) => k !== "measured_on" && v !== null);
-    if (filled.length === 0) throw new InvalidInput("Cargá al menos un dato del estudio.");
+    const filled = Object.entries(row).filter(([k, v]) => !["measured_on", "evaluator", "notes"].includes(k) && v !== null);
+    if (filled.length === 0) throw new InvalidInput("Cargá al menos una medida del estudio.");
     const supabase = await createClient();
     return supabase.from("anthropometry").insert(row);
   });

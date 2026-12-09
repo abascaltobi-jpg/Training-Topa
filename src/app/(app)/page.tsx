@@ -16,7 +16,7 @@ export default async function Home() {
     supabase.from("weigh_ins").select("measured_on, weight_kg").gte("measured_on", addDays(today, -40))
       .order("measured_on", { ascending: true }),
     supabase.from("meals").select("kcal, protein_g").eq("eaten_on", today),
-    supabase.from("anthropometry").select("measured_on, sum_6_skinfolds, body_fat_pct")
+    supabase.from("anthropometry").select("measured_on, sum_6_skinfolds")
       .order("measured_on", { ascending: false }).limit(1),
     supabase.from("nutrition_targets").select("kcal, protein_g").eq("weekday", weekday).maybeSingle(),
   ]);
