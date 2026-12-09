@@ -218,32 +218,67 @@ def main() -> int:
     summary.append(f"{len(rows)} días de métricas" + (f" ({errors} consultas fallaron)" if errors else ""))
 
     # 3) Sesiones de fuerza con sus series
-    have_strength = db.select("strength_sessions", {"user_id": f"eq.{user_id}", "select": "id", "limit": "1"})
-    since = (today - dt.timedelta(days=21)).isoformat() if have_strength else "2015-01-01"
-    acts = api.get_activities_by_date(since, today.isoformat(), "strength_training") or []
-    strava = db.select("activities", {"user_id": f"eq.{user_id}", "select": "id,start_date",
-                                      "sport_type": "in.(WeightTraining,Workout,Crossfit)"})
-    strava_times = [(a["id"], dt.datetime.fromisoformat(a["start_date"].replace("Z", "+00:00"))) for a in strava]
-    n_sets = 0
+    step = "buscar actividades de fuerza en Garmin"
+    try:
+        have_strength = db.select("strength_sessions", {"user_id": f"eq.{user_id}", "select": "id", "limit": "1"})
+        since = (today - dt.timedelta(days=21)).isoformat() if have_strength else "2015-01-01"
+        acts = api.get_activities_by_date(since, today.isoformat(), "strength_training") or []
+        step = "leer actividades de Strava para unirlas"
+        strava = db.select("activities", {"user_id": f"eq.{user_id}", "select": "id,start_date",
+                                          "sport_type": "in.(WeightTraining,Workout,Crossfit)"})
+        strava_times = [(a["id"], dt.datetime.fromisoformat(a["start_date"].replace("Z", "+00:00"))) for a in strava]
+    except Exception as e:  # noqa: BLE001
+        summary.append(f"Fuerza: falló al {step}: {type(e).__name__}: {str(e)[:300]}")
+        return finish(False, "; ".join(summary))
+
+    n_ok, n_sets, failed = 0, 0, []
     for act in acts:
+        aid = act.get("activityId")
+        step = "leer series"
         try:
-            sets_resp = api.get_activity_exercise_sets(act["activityId"])
-        except Exception:  # noqa: BLE001
-            sets_resp = None
-        session, sets = parse_strength(act, sets_resp)
-        if session["start_time"]:  # unir con la misma sesión en Strava (±10 minutos)
-            t = dt.datetime.fromisoformat(session["start_time"].replace("Z", "+00:00"))
-            match = [sid for sid, st in strava_times if abs((st - t).total_seconds()) <= 600]
-            session["strava_activity_id"] = match[0] if match else None
-        db.upsert("strength_sessions", [{**session, "user_id": user_id}], "id")
-        db.delete("strength_sets", {"session_id": f"eq.{session['id']}"})
-        db.upsert("strength_sets", [{**s, "session_id": session["id"], "user_id": user_id} for s in sets], "session_id,set_index")
-        n_sets += len(sets)
+            try:
+                sets_resp = api.get_activity_exercise_sets(aid)
+            except Exception:  # noqa: BLE001
+                sets_resp = None
+            step = "interpretar la sesión"
+            session, sets = parse_strength(act, sets_resp)
+            if session["start_time"]:  # unir con la misma sesión en Strava (±10 minutos)
+                t = dt.datetime.fromisoformat(session["start_time"].replace("Z", "+00:00"))
+                match = [sid for sid, st in strava_times if abs((st - t).total_seconds()) <= 600]
+                session["strava_activity_id"] = match[0] if match else None
+            step = "guardar la sesión"
+            db.upsert("strength_sessions", [{**session, "user_id": user_id}], "id")
+            step = "guardar las series"
+            db.delete("strength_sets", {"session_id": f"eq.{session['id']}"})
+            db.upsert("strength_sets", [{**s, "session_id": session["id"], "user_id": user_id} for s in sets], "session_id,set_index")
+            n_ok += 1
+            n_sets += len(sets)
+        except Exception as e:  # noqa: BLE001
+            failed.append(f"{aid} ({step}: {type(e).__name__}: {str(e)[:200]})")
         time.sleep(0.3)
-    summary.append(f"{len(acts)} sesiones de fuerza ({n_sets} series)")
+    summary.append(f"{n_ok} de {len(acts)} sesiones de fuerza ({n_sets} series)")
+    if failed:
+        summary.append("Fallaron: " + " | ".join(failed[:3]))
+        return finish(False, "; ".join(summary))
 
     return finish(True, "; ".join(summary))
 
 
+def run() -> int:
+    try:
+        return main()
+    except Exception as e:  # noqa: BLE001
+        msg = f"Error inesperado: {type(e).__name__}: {str(e)[:500]}"
+        print("ERROR:", msg)
+        try:  # anotarlo en el registro para poder diagnosticar
+            env = os.environ
+            db = Supabase(env["SUPABASE_URL"], env["SUPABASE_SECRET_KEY"])
+            db.update("garmin_sync_log", {"user_id": f"eq.{env['TT_USER_ID']}", "finished_at": "is.null"},
+                      {"finished_at": dt.datetime.now(dt.timezone.utc).isoformat(), "ok": False, "message": msg})
+        except Exception:  # noqa: BLE001
+            pass
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())
