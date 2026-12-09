@@ -2,6 +2,7 @@
 // Acciones que guardan y borran datos. Corren en el servidor y usan TU sesión,
 // así que la base (con RLS) solo te deja tocar tus propias filas.
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { MEAL_TYPES, type ActionResult } from "@/lib/types";
 
@@ -112,7 +113,7 @@ export async function addMeal(_prev: ActionResult, fd: FormData): Promise<Action
 }
 
 // ───────────── Borrar ─────────────
-async function remove(table: "weigh_ins" | "anthropometry" | "meals", fd: FormData, paths: string[]) {
+async function remove(table: "weigh_ins" | "anthropometry" | "meals" | "routines" | "routine_exercises" | "training_phases" | "goals", fd: FormData, paths: string[]) {
   const id = String(fd.get("id") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return;
   const supabase = await createClient();
@@ -157,4 +158,160 @@ export async function disconnectStrava() {
   await disconnect(supabase);
   revalidatePath("/entrenamientos");
   revalidatePath("/");
+}
+
+// ───────────── Plan: rutinas, semana tipo, fases y objetivos ─────────────
+// Muchas pantallas muestran el plan (panel, calendario, rutinas, gimnasio): las refrescamos todas.
+const PLAN = ["/"];
+function isId(v: string) { return /^[0-9a-f-]{36}$/i.test(v); }
+function id(fd: FormData, name = "id") {
+  const v = String(fd.get(name) ?? "");
+  if (!isId(v)) throw new InvalidInput("Falta elegir a qué corresponde.");
+  return v;
+}
+async function runPlan(fn: () => Promise<{ error: { message: string } | null }>) {
+  const r = await run(PLAN, fn);
+  if (r?.ok) revalidatePath("/", "layout");
+  return r;
+}
+const PHASE_KINDS = ["progresion", "fuerte", "descarga", "taper", "mantenimiento"];
+const DAY_KINDS = ["gym", "cardio", "descanso", "otro"];
+
+/** Esquema de un ejercicio de la rutina, leído del formulario. */
+function exerciseFields(fd: FormData) {
+  const exercise = text(fd, "exercise");
+  const label = text(fd, "label");
+  if (!exercise && !label) throw new InvalidInput("Elegí un ejercicio de la lista o escribí un nombre.");
+  const repsMin = num(fd, "reps_min", "Repeticiones mínimas", 1, 100);
+  const repsMax = num(fd, "reps_max", "Repeticiones máximas", 1, 100);
+  if (repsMin != null && repsMax != null && repsMax < repsMin) throw new InvalidInput("Las repeticiones máximas no pueden ser menos que las mínimas.");
+  return {
+    exercise, label,
+    sets: num(fd, "sets", "Series", 1, 20),
+    reps_min: repsMin, reps_max: repsMax ?? repsMin,
+    target_weight_kg: num(fd, "target", "Peso", 0, 500),
+    notes: text(fd, "notes"),
+  };
+}
+
+export async function createRoutine(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const name = text(fd, "name");
+    if (!name) throw new InvalidInput("Poné un nombre a la rutina.");
+    const supabase = await createClient();
+    const { count } = await supabase.from("routines").select("id", { count: "exact", head: true });
+    return supabase.from("routines").insert({ name, notes: text(fd, "notes"), sort: count ?? 0 });
+  });
+}
+
+export async function updateRoutine(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const name = text(fd, "name");
+    if (!name) throw new InvalidInput("Poné un nombre a la rutina.");
+    const supabase = await createClient();
+    return supabase.from("routines").update({ name, notes: text(fd, "notes") }).eq("id", id(fd));
+  });
+}
+
+export async function deleteRoutine(fd: FormData) {
+  await remove("routines", fd, PLAN);
+  revalidatePath("/", "layout");
+  redirect("/entrenamientos/rutinas");
+}
+
+export async function addRoutineExercise(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const routine_id = id(fd, "routine_id");
+    const row = exerciseFields(fd);
+    const supabase = await createClient();
+    const { data } = await supabase.from("routine_exercises").select("position")
+      .eq("routine_id", routine_id).order("position", { ascending: false }).limit(1);
+    return supabase.from("routine_exercises").insert({ ...row, routine_id, position: (data?.[0]?.position ?? -1) + 1 });
+  });
+}
+
+export async function updateRoutineExercise(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const supabase = await createClient();
+    return supabase.from("routine_exercises").update(exerciseFields(fd)).eq("id", id(fd));
+  });
+}
+
+export async function deleteRoutineExercise(fd: FormData) {
+  await remove("routine_exercises", fd, PLAN);
+  revalidatePath("/", "layout");
+}
+
+/** Sube o baja un ejercicio un lugar dentro de la rutina. */
+export async function moveRoutineExercise(fd: FormData) {
+  const exId = String(fd.get("id") ?? "");
+  const dir = fd.get("dir") === "up" ? -1 : 1;
+  if (!isId(exId)) return;
+  const supabase = await createClient();
+  const { data: me } = await supabase.from("routine_exercises").select("routine_id").eq("id", exId).maybeSingle();
+  if (!me) return;
+  const { data: list } = await supabase.from("routine_exercises").select("id, position")
+    .eq("routine_id", me.routine_id).order("position").order("id");
+  const ids = (list ?? []).map((r) => r.id);
+  const i = ids.indexOf(exId), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await Promise.all(ids.map((x, pos) => supabase.from("routine_exercises").update({ position: pos }).eq("id", x)));
+  revalidatePath("/", "layout");
+}
+
+export async function saveWeekPlan(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const rows = [0, 1, 2, 3, 4, 5, 6].map((wd) => {
+      const kind = String(fd.get(`kind_${wd}`) ?? "descanso");
+      if (!DAY_KINDS.includes(kind)) throw new InvalidInput("Tipo de día no válido.");
+      const r = String(fd.get(`routine_${wd}`) ?? "");
+      return { weekday: wd, kind, routine_id: kind === "gym" && isId(r) ? r : null, label: text(fd, `label_${wd}`) };
+    });
+    const supabase = await createClient();
+    return supabase.from("week_plan").upsert(rows, { onConflict: "user_id,weekday" });
+  });
+}
+
+export async function addPhase(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const name = text(fd, "name");
+    if (!name) throw new InvalidInput("Poné un nombre a la fase.");
+    const kind = String(fd.get("kind") ?? "");
+    if (!PHASE_KINDS.includes(kind)) throw new InvalidInput("Elegí el tipo de fase.");
+    const start_date = date(fd, "start_date"), end_date = date(fd, "end_date");
+    if (end_date < start_date) throw new InvalidInput("La fecha de fin tiene que ser después del inicio.");
+    const supabase = await createClient();
+    return supabase.from("training_phases").insert({ name, kind, start_date, end_date, goal: text(fd, "goal") });
+  });
+}
+export async function deletePhase(fd: FormData) { await remove("training_phases", fd, PLAN); revalidatePath("/", "layout"); }
+
+export async function addGoal(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const title = text(fd, "title");
+    if (!title) throw new InvalidInput("Poné un nombre al objetivo.");
+    const due = String(fd.get("due_date") ?? "");
+    const supabase = await createClient();
+    return supabase.from("goals").insert({ title, due_date: due ? date(fd, "due_date") : null, detail: text(fd, "detail") });
+  });
+}
+export async function deleteGoal(fd: FormData) { await remove("goals", fd, PLAN); revalidatePath("/", "layout"); }
+export async function toggleGoal(fd: FormData) {
+  const goalId = String(fd.get("id") ?? "");
+  if (!isId(goalId)) return;
+  const supabase = await createClient();
+  await supabase.from("goals").update({ done: fd.get("done") === "1" }).eq("id", goalId);
+  revalidatePath("/", "layout");
+}
+
+/** Elegir a mano qué rutina fue una sesión de gimnasio ("" = que la adivine sola). */
+export async function setSessionRoutine(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return runPlan(async () => {
+    const session = Number(fd.get("session_id"));
+    if (!Number.isSafeInteger(session)) throw new InvalidInput("Sesión no válida.");
+    const r = String(fd.get("routine_id") ?? "");
+    const supabase = await createClient();
+    return supabase.from("strength_sessions").update({ routine_id: isId(r) ? r : null }).eq("id", session);
+  });
 }

@@ -23,6 +23,7 @@ export const CUERPO_TABS = [
 export const ENTRENAMIENTOS_TABS = [
   { href: "/entrenamientos", label: "Resumen" },
   { href: "/entrenamientos/gimnasio", label: "Gimnasio" },
+  { href: "/entrenamientos/rutinas", label: "Rutinas" },
 ];
 
 export const ALIMENTACION_TABS = [

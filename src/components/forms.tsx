@@ -78,3 +78,20 @@ export function DeleteButton({ action, id }: { action: (fd: FormData) => Promise
     </form>
   );
 }
+
+/** Lista desplegable con su etiqueta. */
+export function SelectField({
+  name, label, options, defaultValue, required, className = "",
+}: {
+  name: string; label: string; options: { value: string; label: string }[];
+  defaultValue?: string; required?: boolean; className?: string;
+}) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1 block text-xs text-muted">{label}{required && " *"}</span>
+      <select name={name} defaultValue={defaultValue} required={required} className="input">
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </label>
+  );
+}

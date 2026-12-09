@@ -8,6 +8,9 @@ import { MUSCLE_ES, UNKNOWN, e1rm, loadGym, setsByMuscle, exercisesByMuscle, typ
 import { BodyMap } from "@/components/BodyMap";
 import { fmtDuration } from "@/lib/training";
 import { Card, PageHeader, Stat } from "@/components/ui";
+import { ActionForm, SelectField } from "@/components/forms";
+import { loadPlan, routineFor } from "@/lib/plan";
+import { setSessionRoutine } from "../../../actions";
 
 export const metadata: Metadata = { title: "Sesión de gimnasio" };
 
@@ -16,9 +19,10 @@ const kg = (n: number | null) => (n === null ? "—" : fmt(n, n % 1 ? 1 : 0));
 export default async function SesionPage(props: PageProps<"/entrenamientos/gimnasio/[id]">) {
   const { id } = await props.params;
   const supabase = await createClient();
-  const { sessions, catalog } = await loadGym(supabase);
+  const [{ sessions, catalog }, plan] = await Promise.all([loadGym(supabase), loadPlan(supabase)]);
   const s = sessions.find((x) => String(x.id) === id);
   if (!s) notFound();
+  const assigned = routineFor(s, plan.routines);
 
   // Ejercicios en el orden en que aparecieron en la sesión
   const groups = new Map<string, GymSet[]>();
@@ -42,6 +46,21 @@ export default async function SesionPage(props: PageProps<"/entrenamientos/gimna
         <Stat label="Volumen" value={fmt(s.volume, 0)} unit="kg" hint="Kilos × repeticiones" />
         <Stat label="Duración" value={fmtDuration(s.durationS)} hint={s.avgHr ? `FC media ${s.avgHr} lpm` : undefined} />
       </div>
+
+      {plan.routines.length > 0 && (
+        <Card title="Rutina" className="mb-6">
+          <p className="mb-3 text-sm text-muted">
+            {assigned ? <>Esta sesión fue <Link href={`/entrenamientos/rutinas/${assigned.routine.id}`} className="font-medium text-foreground hover:text-accent">{assigned.routine.name}</Link>
+              {assigned.auto ? " (reconocida sola porque comparte la mayoría de los ejercicios)." : " (elegida por vos)."}</>
+              : "No se reconoció ninguna rutina: los ejercicios no se parecen lo suficiente a ninguna."}
+          </p>
+          <ActionForm action={setSessionRoutine} resetOnSuccess={false} submitLabel="Cambiar">
+            <input type="hidden" name="session_id" value={s.id} />
+            <SelectField name="routine_id" label="¿Qué rutina fue?" className="max-w-xs" defaultValue={s.routineId ?? ""}
+              options={[{ value: "", label: "Que la reconozca sola" }, ...plan.routines.map((r) => ({ value: r.id, label: r.name }))]} />
+          </ActionForm>
+        </Card>
+      )}
 
       <Card title="Músculos trabajados en esta sesión" className="mb-6">
         {(() => {

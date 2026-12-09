@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, fmtDelta, shortDate, todayISO } from "@/lib/format";
 import { MUSCLE_ES, MUSCLE_ORDER, exercisesByMuscle, loadGym, setsByMuscle, summarizeExercises } from "@/lib/gym";
 import { fmtDuration, weekStart } from "@/lib/training";
+import { loadPlan, routineFor } from "@/lib/plan";
 import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
 import { BodyMap } from "@/components/BodyMap";
 import { TrendChart } from "@/components/TrendChart";
@@ -17,7 +18,7 @@ const exerciseHref = (name: string) => `/entrenamientos/gimnasio/ejercicio?nombr
 export default async function GimnasioPage() {
   const supabase = await createClient();
   const today = todayISO();
-  const { sessions, catalog } = await loadGym(supabase);
+  const [{ sessions, catalog }, plan] = await Promise.all([loadGym(supabase), loadPlan(supabase)]);
 
   const thisMonday = weekStart(today);
   const from12 = addDays(thisMonday, -7 * 11);
@@ -174,7 +175,13 @@ export default async function GimnasioPage() {
                 <tr key={s.id} className="border-t border-line">
                   <td className="py-2 pr-4">{shortDate(s.date)} <span className="text-muted">{s.time}</span></td>
                   <td className="max-w-[18rem] py-2 pr-4">
-                    <Link href={`/entrenamientos/gimnasio/${s.id}`} className="block truncate hover:text-accent">{s.name}</Link>
+                    <div className="flex items-center gap-2">
+                      <Link href={`/entrenamientos/gimnasio/${s.id}`} className="truncate hover:text-accent">{s.name}</Link>
+                      {(() => {
+                        const r = routineFor(s, plan.routines);
+                        return r && <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-xs text-muted">{r.routine.name}</span>;
+                      })()}
+                    </div>
                     <div className="truncate text-xs text-muted">
                       {[...new Set(s.sets.map((x) => x.exercise))].filter((n) => n !== "Unknown").slice(0, 4).map((n) => catalog.label(n)).join(" · ") || "Ejercicios sin identificar"}
                     </div>

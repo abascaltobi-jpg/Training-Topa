@@ -59,6 +59,8 @@ export type GymSession = {
   /** Nombres revisados por vos (en Strava, o en Garmin después de la importación). Solo estas cuentan para récords. */
   reviewed: boolean;
   totalSets: number; totalReps: number; volume: number; sets: GymSet[];
+  /** Rutina elegida a mano para esta sesión (si no, se adivina por los ejercicios). */
+  routineId: string | null;
 };
 
 /** Nombre "canónico" del ejercicio (el de Strava/catálogo). */
@@ -75,6 +77,12 @@ export function canonical(name: string | null, category?: string | null): string
 export class Catalog {
   private map: Map<string, CatalogRow>;
   constructor(rows: CatalogRow[]) { this.map = new Map(rows.map((r) => [r.name, r])); }
+  /** Todos los ejercicios del catálogo, ordenados por nombre en castellano. */
+  options() {
+    return [...this.map.values()].filter((r) => r.name !== UNKNOWN)
+      .map((r) => ({ value: r.name, label: r.name_es ?? r.name }))
+      .sort((a, b) => a.label.localeCompare(b.label, "es"));
+  }
   label(name: string) {
     if (name === UNKNOWN) return "Sin identificar";
     return this.map.get(name)?.name_es ?? name;
@@ -190,7 +198,7 @@ async function selectAll<T>(q: (from: number, to: number) => PromiseLike<{ data:
 
 export async function loadGym(supabase: SupabaseClient) {
   const sq = supabase.from("strength_sessions")
-    .select("id, start_local, name, duration_s, avg_hr, sets_source, strava_activity_id, total_sets, total_reps, total_volume_kg")
+    .select("id, start_local, name, duration_s, avg_hr, sets_source, strava_activity_id, total_sets, total_reps, total_volume_kg, routine_id")
     .order("start_local", { ascending: false });
 
   const [{ data: sess }, { data: catRows }] = await Promise.all([
@@ -229,7 +237,7 @@ export async function loadGym(supabase: SupabaseClient) {
     name: (s.strava_activity_id && actName.get(s.strava_activity_id)) || s.name || "Fuerza",
     durationS: s.duration_s, avgHr: s.avg_hr, source: s.sets_source, stravaId: s.strava_activity_id,
     totalSets: s.total_sets ?? 0, totalReps: s.total_reps ?? 0, volume: toNum(s.total_volume_kg) ?? 0,
-    sets: bySession.get(s.id) ?? [],
+    sets: bySession.get(s.id) ?? [], routineId: s.routine_id ?? null,
     reviewed: s.sets_source === "strava" || String(s.start_local) > lastStrava,
   }));
   return { sessions, catalog: new Catalog((catRows ?? []) as CatalogRow[]) };
