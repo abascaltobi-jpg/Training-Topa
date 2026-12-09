@@ -17,6 +17,7 @@ export function Tabs({ items, active }: { items: { href: string; label: string }
 export const CUERPO_TABS = [
   { href: "/cuerpo", label: "Pesajes" },
   { href: "/cuerpo/antropometria", label: "Antropometría" },
+  { href: "/cuerpo/recuperacion", label: "Recuperación" },
 ];
 
 export const ENTRENAMIENTOS_TABS = [

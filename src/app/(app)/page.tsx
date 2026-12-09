@@ -9,13 +9,14 @@ import { addDays, fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format
 import { avgAt, movingAverage } from "@/lib/stats";
 import { syncIfStale } from "@/lib/strava";
 import { fmtDuration, isRun, weekStart } from "@/lib/training";
+import { HRV_STATUS, loadRecovery, readiness } from "@/lib/recovery";
 
 export default async function Home() {
   const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
   const today = todayISO();
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
   await syncIfStale(supabase); // trae actividades nuevas de Strava si pasó más de media hora
-  const [{ data: w }, { data: m }, { data: a }, { data: t }, { data: acts }, { data: conn }] = await Promise.all([
+  const [{ data: w }, { data: m }, { data: a }, { data: t }, { data: acts }, { data: conn }, rec] = await Promise.all([
     supabase.from("weigh_ins").select("measured_on, weight_kg").gte("measured_on", addDays(today, -40))
       .order("measured_on", { ascending: true }),
     supabase.from("meals").select("kcal, protein_g").eq("eaten_on", today),
@@ -24,7 +25,10 @@ export default async function Home() {
     supabase.from("nutrition_targets").select("kcal, protein_g").eq("weekday", weekday).maybeSingle(),
     supabase.from("activities").select("sport_type, distance_m, moving_time_s").gte("start_date_local", weekStart(today)),
     supabase.from("strava_connections").select("athlete_id").maybeSingle(),
+    loadRecovery(supabase, addDays(today, -40)),
   ]);
+  const ready = readiness(rec, today);
+  const lastRec = rec.at(-1);
   const weekSec = (acts ?? []).reduce((s, r) => s + (r.moving_time_s ?? 0), 0);
   const weekRunKm = (acts ?? []).filter((r) => isRun(r.sport_type)).reduce((s, r) => s + (toNum(r.distance_m) ?? 0), 0) / 1000;
   const kcalTarget = toNum(t?.kcal);
@@ -52,7 +56,10 @@ export default async function Home() {
           hint={study ? `Estudio del ${shortDate(study.measured_on)}` : "Cargalo en Cuerpo → Antropometría"} />
         <Stat label="Entrenamiento esta semana" value={conn ? fmtDuration(weekSec) : "—"}
           hint={conn ? `${fmt(weekRunKm)} km de carrera · ${(acts ?? []).length} sesiones` : "Conectá Strava en Entrenamientos"} />
-        <Stat label="HRV" value="—" unit="ms" hint="Llega con Garmin (etapa 4)" />
+        <Link href="/cuerpo/recuperacion" className="rounded-xl transition-colors hover:bg-white/[0.02]">
+          <Stat label="HRV anoche" value={lastRec?.hrv != null ? String(lastRec.hrv) : "—"} unit="ms"
+            hint={ready ? `${ready.verdict.title} · ver recuperación` : lastRec?.hrvStatus ? `Estado: ${HRV_STATUS[lastRec.hrvStatus] ?? lastRec.hrvStatus}` : "Se sincroniza desde Garmin"} />
+        </Link>
         <Stat label="ACWR" value="—" hint="Se calcula en la etapa 6" />
       </div>
 
