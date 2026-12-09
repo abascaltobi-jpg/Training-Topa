@@ -6,6 +6,7 @@ import { addDays, fmt, fmtDelta, shortDate, todayISO } from "@/lib/format";
 import { MUSCLE_ES, MUSCLE_ORDER, loadGym, setsByMuscle, summarizeExercises } from "@/lib/gym";
 import { fmtDuration, weekStart } from "@/lib/training";
 import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
+import { BodyMap } from "@/components/BodyMap";
 import { TrendChart } from "@/components/TrendChart";
 import { Card, PageHeader, Stat } from "@/components/ui";
 
@@ -77,11 +78,13 @@ export default async function GimnasioPage() {
         </Card>
       </div>
 
-      <Card title="Series por grupo muscular · últimos 7 días" className="mb-6">
+      <Card title="Músculos trabajados · últimos 7 días" className="mb-6">
         {muscles.length === 0 ? (
           <p className="text-sm text-muted">Sin series en las últimas 5 semanas.</p>
         ) : (
-          <>
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
+          <BodyMap values={now.byMuscle} thresholds={[5, 10]} caption="Series por músculo en los últimos 7 días" />
+          <div>
             <ul className="space-y-2.5">
               {muscles.map((r) => (
                 <li key={r.m} className="grid grid-cols-[7.5rem_1fr_6.5rem] items-center gap-3 text-sm">
@@ -107,7 +110,8 @@ export default async function GimnasioPage() {
               El músculo principal de cada ejercicio cuenta 1 serie y los secundarios, media.
               {now.unknown > 0 && ` Hay ${now.unknown} series sin identificar que no se cuentan: ponéles nombre en Garmin Connect.`}
             </p>
-          </>
+          </div>
+          </div>
         )}
       </Card>
 

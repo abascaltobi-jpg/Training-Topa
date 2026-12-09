@@ -4,7 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fmt, longDate } from "@/lib/format";
-import { MUSCLE_ES, UNKNOWN, e1rm, loadGym, type GymSet } from "@/lib/gym";
+import { MUSCLE_ES, UNKNOWN, e1rm, loadGym, setsByMuscle, type GymSet } from "@/lib/gym";
+import { BodyMap } from "@/components/BodyMap";
 import { fmtDuration } from "@/lib/training";
 import { Card, PageHeader, Stat } from "@/components/ui";
 
@@ -41,6 +42,14 @@ export default async function SesionPage(props: PageProps<"/entrenamientos/gimna
         <Stat label="Volumen" value={fmt(s.volume, 0)} unit="kg" hint="Kilos × repeticiones" />
         <Stat label="Duración" value={fmtDuration(s.durationS)} hint={s.avgHr ? `FC media ${s.avgHr} lpm` : undefined} />
       </div>
+
+      <Card title="Músculos trabajados en esta sesión" className="mb-6">
+        {(() => {
+          const m = setsByMuscle([s], catalog);
+          return <BodyMap values={m.byMuscle} thresholds={[3, 6]}
+            caption={m.unknown ? `${m.unknown} series sin identificar no se cuentan.` : undefined} />;
+        })()}
+      </Card>
 
       <div className="grid gap-3 lg:grid-cols-2">
         {[...groups.entries()].map(([name, sets]) => {
