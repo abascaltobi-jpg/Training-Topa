@@ -5,7 +5,9 @@ import { addDays, fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format
 import { syncIfStale } from "@/lib/strava";
 import { fmtDuration, fmtPace, isRide, isRun, runKind, sportLabel, weekStart } from "@/lib/training";
 import { DisconnectButton, SyncButton } from "@/components/StravaControls";
+import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
 import { TrendChart } from "@/components/TrendChart";
+import Link from "next/link";
 import { Card, PageHeader, Stat } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Entrenamientos" };
@@ -38,6 +40,10 @@ export default async function EntrenamientosPage(props: PageProps<"/entrenamient
     .select("id, name, sport_type, workout_type, start_date_local, distance_m, moving_time_s, elevation_gain_m, average_speed_mps, average_heartrate, suffer_score")
     .gte("start_date_local", from).order("start_date_local", { ascending: false });
 
+  // Sesiones de gimnasio con detalle de series (vienen de Garmin, unidas a la actividad de Strava)
+  const { data: gym } = await supabase.from("strength_sessions").select("id, strava_activity_id").not("strava_activity_id", "is", null);
+  const gymByStrava = new Map((gym ?? []).map((g) => [Number(g.strava_activity_id), g.id]));
+
   const acts: Act[] = (data ?? []).map((a) => ({
     id: a.id, name: a.name, sport: a.sport_type, workout: a.workout_type,
     date: String(a.start_date_local).slice(0, 10), time: String(a.start_date_local).slice(11, 16),
@@ -67,6 +73,7 @@ export default async function EntrenamientosPage(props: PageProps<"/entrenamient
   return (
     <>
       <PageHeader title="Entrenamientos" subtitle="Registro, volumen, rendimiento y progreso" />
+      <Tabs items={ENTRENAMIENTOS_TABS} active="/entrenamientos" />
 
       {status && (
         <p role="status" className={`mb-4 rounded-lg border px-4 py-3 text-sm ${status.ok ? "border-accent/40 bg-accent/10 text-accent" : "border-red-400/40 bg-red-400/10 text-red-300"}`}>
@@ -140,8 +147,12 @@ export default async function EntrenamientosPage(props: PageProps<"/entrenamient
                       <tr key={a.id} className="border-t border-line">
                         <td className="py-2 pr-4">{shortDate(a.date)} <span className="text-muted">{a.time}</span></td>
                         <td className="max-w-[18rem] py-2 pr-4">
-                          <div className="truncate">{a.name}</div>
-                          <div className="text-xs text-muted">{sportLabel(a.sport)}{isRun(a.sport) && runKind(a.workout) ? ` · ${runKind(a.workout)}` : ""}</div>
+                          <div className="truncate">
+                            {gymByStrava.has(a.id)
+                              ? <Link href={`/entrenamientos/gimnasio/${gymByStrava.get(a.id)}`} className="hover:text-accent">{a.name}</Link>
+                              : a.name}
+                          </div>
+                          <div className="text-xs text-muted">{sportLabel(a.sport)}{isRun(a.sport) && runKind(a.workout) ? ` · ${runKind(a.workout)}` : ""}{gymByStrava.has(a.id) ? " · ver series" : ""}</div>
                         </td>
                         <td className="py-2 pr-4 text-right">{a.dist ? `${fmt(a.dist / 1000, 2)} km` : "—"}</td>
                         <td className="py-2 pr-4 text-right">{fmtDuration(a.moving)}</td>

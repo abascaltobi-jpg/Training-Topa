@@ -2,6 +2,7 @@
 // "use client" = este componente corre en el navegador, porque necesita saber
 // en qué página estás para resaltar la opción del menú.
 
+import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_ITEMS } from "@/lib/nav";
@@ -13,9 +14,17 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
+// Las páginas con un dato en la dirección (ej. /entrenamientos/gimnasio/123) se arman al momento:
+// mientras tanto el menú se muestra sin resaltar (fallback) y enseguida se marca la sección actual.
+
 /** Menú lateral: se ve en compu y tablet. */
 export function Sidebar() {
-  const pathname = usePathname();
+  return <Suspense fallback={<SidebarView pathname="" />}><SidebarLive /></Suspense>;
+}
+function SidebarLive() {
+  return <SidebarView pathname={usePathname()} />;
+}
+function SidebarView({ pathname }: { pathname: string }) {
   return (
     <aside className="hidden md:flex md:w-60 shrink-0 flex-col border-r border-line bg-panel px-3 py-6">
       <Link href="/" className="mb-8 flex items-center gap-2 px-3">
@@ -45,7 +54,12 @@ export function Sidebar() {
 
 /** Barra inferior: se ve en el celular, como una app. */
 export function BottomNav() {
-  const pathname = usePathname();
+  return <Suspense fallback={<BottomNavView pathname="" />}><BottomNavLive /></Suspense>;
+}
+function BottomNavLive() {
+  return <BottomNavView pathname={usePathname()} />;
+}
+function BottomNavView({ pathname }: { pathname: string }) {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-6 border-t border-line bg-panel/95 backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]">
       {NAV_ITEMS.map((item) => {

@@ -19,6 +19,11 @@ export const CUERPO_TABS = [
   { href: "/cuerpo/antropometria", label: "Antropometría" },
 ];
 
+export const ENTRENAMIENTOS_TABS = [
+  { href: "/entrenamientos", label: "Resumen" },
+  { href: "/entrenamientos/gimnasio", label: "Gimnasio" },
+];
+
 export const ALIMENTACION_TABS = [
   { href: "/alimentacion", label: "Diario" },
   { href: "/alimentacion/objetivos", label: "Objetivos por día" },
