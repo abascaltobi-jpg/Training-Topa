@@ -109,6 +109,20 @@ export function setsByMuscle(sessions: GymSession[], cat: Catalog) {
   return { byMuscle: out, unknown };
 }
 
+/** Para cada músculo: qué ejercicios lo trabajaron y cuántas series (para el mapa del cuerpo). */
+export function exercisesByMuscle(sessions: GymSession[], cat: Catalog) {
+  const out: Record<string, Record<string, number>> = {};
+  for (const s of sessions) for (const set of s.sets) {
+    for (const m of cat.muscles(set.exercise, set.category)) {
+      const label = cat.label(set.exercise);
+      out[m] ??= {};
+      out[m][label] = (out[m][label] ?? 0) + 1;
+    }
+  }
+  return Object.fromEntries(Object.entries(out).map(([m, ex]) =>
+    [m, Object.entries(ex).sort((a, b) => b[1] - a[1]).map(([name, sets]) => ({ name, sets }))]));
+}
+
 export type ExerciseSummary = {
   name: string; sessions: number; sets: number; lastDate: string;
   bodyweight: boolean; // nunca se usó peso: se sigue por repeticiones

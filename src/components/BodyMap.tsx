@@ -1,6 +1,8 @@
+"use client";
 // Mapa del cuerpo (de frente y de espalda): cada músculo se pinta según cuántas series le diste.
 // Escala de un solo color (de apagado a verde intenso): nada / poco / medio / mucho.
 // Al pasar el mouse (o tocar) un músculo se ve su nombre y la cantidad de series.
+import { useState } from "react";
 import { fmt } from "@/lib/format";
 import { MUSCLE_ES } from "@/lib/gym";
 
@@ -54,13 +56,16 @@ const BACK: Region[] = [
 const regionValue = (values: Record<string, number>, muscle: string) =>
   (values[muscle] ?? 0) + (muscle === "Glutes" ? values.Abductors ?? 0 : 0);
 
-export function BodyMap({ values, thresholds, caption }: {
+export function BodyMap({ values, thresholds, caption, exercises = {} }: {
   /** Series por músculo (nombres en inglés, como en el catálogo). */
   values: Record<string, number>;
   /** Límites [poco→medio, medio→mucho] en series. */
   thresholds: [number, number];
   caption?: string;
+  /** Ejercicios que trabajaron cada músculo, con sus series. */
+  exercises?: Record<string, { name: string; sets: number }[]>;
 }) {
+  const [sel, setSel] = useState<string | null>(null);
   const level = (v: number) => (v <= 0 ? 0 : v < thresholds[0] ? 1 : v < thresholds[1] ? 2 : 3);
   const n = (v: number) => fmt(v, v % 1 ? 1 : 0);
 
@@ -71,8 +76,12 @@ export function BodyMap({ values, thresholds, caption }: {
         {regions.map((r, i) => {
           const v = regionValue(values, r.muscle);
           return (
-            <path key={i} d={r.d} fill={LEVELS[level(v)].color} stroke="#13161b" strokeWidth={1.2} strokeLinejoin="round"
-              className="cursor-default transition-opacity hover:opacity-80">
+            <path key={i} d={r.d} fill={LEVELS[level(v)].color}
+              stroke={sel === r.muscle ? "#ffffff" : "#13161b"} strokeWidth={sel === r.muscle ? 1.6 : 1.2} strokeLinejoin="round"
+              className="cursor-pointer outline-none transition-opacity hover:opacity-80 focus-visible:opacity-80"
+              role="button" tabIndex={0} aria-pressed={sel === r.muscle} aria-label={MUSCLE_ES[r.muscle] ?? r.muscle}
+              onClick={() => setSel(sel === r.muscle ? null : r.muscle)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(sel === r.muscle ? null : r.muscle); } }}>
               <title>{`${MUSCLE_ES[r.muscle] ?? r.muscle}: ${n(v)} series (${LEVELS[level(v)].label.toLowerCase()})`}</title>
             </path>
           );
@@ -100,6 +109,28 @@ export function BodyMap({ values, thresholds, caption }: {
         ))}
       </div>
       {caption && <p className="mt-1 text-center text-xs text-muted">{caption}</p>}
+
+      <div className="mt-3 min-h-[4.5rem] rounded-lg border border-line bg-background/40 px-4 py-3 text-sm" aria-live="polite">
+        {sel ? (() => {
+          const v = regionValue(values, sel);
+          const list = [...(exercises[sel] ?? []), ...(sel === "Glutes" ? exercises.Abductors ?? [] : [])];
+          return (
+            <>
+              <p>
+                <span className="font-medium">{MUSCLE_ES[sel] ?? sel}</span>
+                <span className="text-muted"> · {n(v)} series · {LEVELS[level(v)].label.toLowerCase()}</span>
+              </p>
+              {list.length > 0 ? (
+                <p className="mt-1 text-xs text-muted">{list.map((e) => `${e.name} (${e.sets})`).join(" · ")}</p>
+              ) : (
+                <p className="mt-1 text-xs text-muted">Ningún ejercicio lo trabajó en este período.</p>
+              )}
+            </>
+          );
+        })() : (
+          <p className="text-muted">Tocá un músculo para ver cuál es, cuántas series le diste y con qué ejercicios.</p>
+        )}
+      </div>
     </div>
   );
 }

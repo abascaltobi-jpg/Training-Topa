@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, fmtDelta, shortDate, todayISO } from "@/lib/format";
-import { MUSCLE_ES, MUSCLE_ORDER, loadGym, setsByMuscle, summarizeExercises } from "@/lib/gym";
+import { MUSCLE_ES, MUSCLE_ORDER, exercisesByMuscle, loadGym, setsByMuscle, summarizeExercises } from "@/lib/gym";
 import { fmtDuration, weekStart } from "@/lib/training";
 import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
 import { BodyMap } from "@/components/BodyMap";
@@ -83,7 +83,7 @@ export default async function GimnasioPage() {
           <p className="text-sm text-muted">Sin series en las últimas 5 semanas.</p>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
-          <BodyMap values={now.byMuscle} thresholds={[5, 10]} caption="Series por músculo en los últimos 7 días" />
+          <BodyMap values={now.byMuscle} exercises={exercisesByMuscle(last7, catalog)} thresholds={[5, 10]} caption="Series por músculo en los últimos 7 días" />
           <div>
             <ul className="space-y-2.5">
               {muscles.map((r) => (
