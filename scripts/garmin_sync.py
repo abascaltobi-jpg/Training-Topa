@@ -221,6 +221,9 @@ def main() -> int:
     step = "buscar actividades de fuerza en Garmin"
     try:
         have_strength = db.select("strength_sessions", {"user_id": f"eq.{user_id}", "select": "id", "limit": "1"})
+        # Sesiones cuyas series se corrigieron a mano en Strava: no se pisan
+        protected = {r["id"] for r in db.select("strength_sessions", {"user_id": f"eq.{user_id}", "select": "id",
+                                                                       "sets_source": "eq.strava"})}
         since = (today - dt.timedelta(days=21)).isoformat() if have_strength else "2015-01-01"
         # Para Garmin "fuerza" es un subtipo de "fitness_equipment": pedimos ese tipo y filtramos.
         acts = [a for a in (api.get_activities_by_date(since, today.isoformat(), "fitness_equipment") or [])
@@ -249,6 +252,12 @@ def main() -> int:
                 match = [sid for sid, st in strava_times if abs((st - t).total_seconds()) <= 600]
                 session["strava_activity_id"] = match[0] if match else None
             step = "guardar la sesión"
+            if session["id"] in protected:  # solo actualizamos datos generales, no las series
+                for k in ("total_sets", "total_reps", "total_volume_kg"):
+                    session.pop(k)
+                db.upsert("strength_sessions", [{**session, "user_id": user_id}], "id")
+                n_ok += 1
+                continue
             db.upsert("strength_sessions", [{**session, "user_id": user_id}], "id")
             step = "guardar las series"
             db.delete("strength_sets", {"session_id": f"eq.{session['id']}"})
