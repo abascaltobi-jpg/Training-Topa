@@ -139,3 +139,22 @@ export async function saveNutritionTargets(_prev: ActionResult, fd: FormData): P
     return supabase.from("nutrition_targets").upsert(rows, { onConflict: "user_id,weekday" });
   });
 }
+
+// ───────────── Strava ─────────────
+export async function syncStrava(): Promise<ActionResult> {
+  const { syncActivities } = await import("@/lib/strava");
+  const supabase = await createClient();
+  const r = await syncActivities(supabase);
+  revalidatePath("/entrenamientos");
+  revalidatePath("/");
+  if (r.error) return { error: r.error };
+  return { ok: true, message: r.imported === 0 ? "Ya estaba todo al día." : `Listo: ${r.imported} actividades actualizadas.` };
+}
+
+export async function disconnectStrava() {
+  const { disconnect } = await import("@/lib/strava");
+  const supabase = await createClient();
+  await disconnect(supabase);
+  revalidatePath("/entrenamientos");
+  revalidatePath("/");
+}

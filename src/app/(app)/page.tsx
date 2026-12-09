@@ -7,19 +7,26 @@ import { Today } from "@/components/Today";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format";
 import { avgAt, movingAverage } from "@/lib/stats";
+import { syncIfStale } from "@/lib/strava";
+import { fmtDuration, isRun, weekStart } from "@/lib/training";
 
 export default async function Home() {
   const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
   const today = todayISO();
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
-  const [{ data: w }, { data: m }, { data: a }, { data: t }] = await Promise.all([
+  await syncIfStale(supabase); // trae actividades nuevas de Strava si pasó más de media hora
+  const [{ data: w }, { data: m }, { data: a }, { data: t }, { data: acts }, { data: conn }] = await Promise.all([
     supabase.from("weigh_ins").select("measured_on, weight_kg").gte("measured_on", addDays(today, -40))
       .order("measured_on", { ascending: true }),
     supabase.from("meals").select("kcal, protein_g").eq("eaten_on", today),
     supabase.from("anthropometry").select("measured_on, sum_6_skinfolds")
       .order("measured_on", { ascending: false }).limit(1),
     supabase.from("nutrition_targets").select("kcal, protein_g").eq("weekday", weekday).maybeSingle(),
+    supabase.from("activities").select("sport_type, distance_m, moving_time_s").gte("start_date_local", weekStart(today)),
+    supabase.from("strava_connections").select("athlete_id").maybeSingle(),
   ]);
+  const weekSec = (acts ?? []).reduce((s, r) => s + (r.moving_time_s ?? 0), 0);
+  const weekRunKm = (acts ?? []).filter((r) => isRun(r.sport_type)).reduce((s, r) => s + (toNum(r.distance_m) ?? 0), 0) / 1000;
   const kcalTarget = toNum(t?.kcal);
   const protTarget = toNum(t?.protein_g);
   const weights = movingAverage((w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! })));
@@ -43,7 +50,8 @@ export default async function Home() {
             : `${fmt(prot, 0)} g de proteínas`} />
         <Stat label="Suma 6 pliegues" value={fmt(toNum(study?.sum_6_skinfolds))} unit="mm"
           hint={study ? `Estudio del ${shortDate(study.measured_on)}` : "Cargalo en Cuerpo → Antropometría"} />
-        <Stat label="Carga semanal" value="—" unit="min" hint="Llega con Strava (etapa 3)" />
+        <Stat label="Entrenamiento esta semana" value={conn ? fmtDuration(weekSec) : "—"}
+          hint={conn ? `${fmt(weekRunKm)} km de carrera · ${(acts ?? []).length} sesiones` : "Conectá Strava en Entrenamientos"} />
         <Stat label="HRV" value="—" unit="ms" hint="Llega con Garmin (etapa 4)" />
         <Stat label="ACWR" value="—" hint="Se calcula en la etapa 6" />
       </div>

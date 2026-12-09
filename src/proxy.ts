@@ -5,6 +5,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/config";
 
 export async function proxy(request: NextRequest) {
+  // La dirección vieja (con doble n) redirige a la nueva, que es la registrada en Strava.
+  if (request.nextUrl.hostname === "trainning-topa.vercel.app") {
+    const url = request.nextUrl.clone();
+    url.hostname = "training-topa.vercel.app";
+    return NextResponse.redirect(url, 308);
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {

@@ -22,10 +22,12 @@ const nf = (n: number, dec: number) =>
   n.toLocaleString("es-AR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
 export function TrendChart({
-  data, unit, decimals = 1, kind = "line", avgLabel, target, height = 220,
+  data, unit, decimals = 1, kind = "line", avgLabel, target, height = 220, period = "day",
 }: {
   data: Point[]; unit: string; decimals?: number; kind?: "line" | "bar";
   avgLabel?: string; target?: number; height?: number;
+  /** "week": cada punto es una semana (la fecha es el lunes). */
+  period?: "day" | "week";
 }) {
   if (data.length < 2) {
     return (
@@ -36,7 +38,7 @@ export function TrendChart({
   }
   const rows = data.map((d) => ({ ...d, t: ts(d.date) }));
   const hasAvg = rows.some((r) => r.avg != null);
-  const pad = kind === "bar" ? 12 * 3600e3 : 0;
+  const pad = kind === "bar" ? (period === "week" ? 3.5 : 0.5) * 86400e3 : 0;
 
   return (
     <div style={{ height }} role="img" aria-label={`Gráfico de evolución en ${unit}`}>
@@ -64,7 +66,7 @@ export function TrendChart({
               const r = payload[0].payload as (typeof rows)[number];
               return (
                 <div className="rounded-lg border border-line bg-background px-3 py-2 text-xs shadow-lg">
-                  <p className="mb-1 text-muted">{new Date(r.t).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p>
+                  <p className="mb-1 text-muted">{period === "week" ? "Semana del " : ""}{new Date(r.t).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p>
                   <p className="font-medium tabular-nums">{nf(r.value, decimals)} {unit}</p>
                   {r.avg != null && <p className="tabular-nums text-muted">{avgLabel}: {nf(r.avg, decimals)} {unit}</p>}
                 </div>
@@ -72,7 +74,7 @@ export function TrendChart({
             }}
           />
           {kind === "bar" ? (
-            <Bar dataKey="value" fill={ACCENT} radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
+            <Bar dataKey="value" fill={ACCENT} radius={[4, 4, 0, 0]} maxBarSize={period === "week" ? 28 : 18} isAnimationActive={false} />
           ) : hasAvg ? (
             <>
               <Scatter dataKey="value" fill={MUTED} fillOpacity={0.55} isAnimationActive={false} />

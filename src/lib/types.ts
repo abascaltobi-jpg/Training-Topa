@@ -1,4 +1,4 @@
-export type ActionResult = { ok?: boolean; error?: string } | null;
+export type ActionResult = { ok?: boolean; error?: string; message?: string } | null;
 
 export const MEAL_TYPES = [
   { value: "desayuno", label: "Desayuno" },

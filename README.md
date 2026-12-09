@@ -7,7 +7,7 @@ App web para seguir entrenamientos, alimentación y evolución física.
 ## Etapas
 1. ✅ Base: panel principal y menú
 2. ✅ Carga manual: pesajes, antropometría y comidas, con gráficos (incluye login)
-3. Conexión con Strava
+3. ✅ Conexión con Strava
 4. Conexión con Garmin (sueño, HRV, etc.)
 5. Rutinas, calendario y objetivos
 6. Análisis de alto rendimiento (ACWR, fatiga/forma, informes)
