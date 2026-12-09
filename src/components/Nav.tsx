@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_ITEMS } from "@/lib/nav";
 import { Icon } from "./Icon";
+import { signOut } from "@/app/login/actions";
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -34,6 +35,9 @@ export function Sidebar() {
           );
         })}
       </nav>
+      <form action={signOut} className="mt-auto px-1">
+        <button className="btn-ghost w-full text-left">Cerrar sesión</button>
+      </form>
     </aside>
   );
 }
@@ -54,5 +58,20 @@ export function BottomNav() {
         );
       })}
     </nav>
+  );
+}
+
+/** Barra superior en el celular: logo + cerrar sesión. */
+export function MobileTopBar() {
+  return (
+    <header className="flex items-center justify-between border-b border-line px-4 py-2 md:hidden">
+      <Link href="/" className="flex items-center gap-2">
+        <span className="grid h-7 w-7 place-items-center rounded-md bg-accent text-sm font-bold text-black">R</span>
+        <span className="font-semibold tracking-tight">Rendimiento</span>
+      </Link>
+      <form action={signOut}>
+        <button className="btn-ghost">Salir</button>
+      </form>
+    </header>
   );
 }

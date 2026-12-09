@@ -4,15 +4,38 @@ import { NAV_ITEMS } from "@/lib/nav";
 import { Icon } from "@/components/Icon";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { Today } from "@/components/Today";
+import { createClient } from "@/lib/supabase/server";
+import { addDays, fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format";
+import { avgAt, movingAverage } from "@/lib/stats";
 
-export default function Home() {
+export default async function Home() {
+  const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
+  const today = todayISO();
+  const [{ data: w }, { data: m }, { data: a }] = await Promise.all([
+    supabase.from("weigh_ins").select("measured_on, weight_kg").gte("measured_on", addDays(today, -40))
+      .order("measured_on", { ascending: true }),
+    supabase.from("meals").select("kcal, protein_g").eq("eaten_on", today),
+    supabase.from("anthropometry").select("measured_on, sum_6_skinfolds, body_fat_pct")
+      .order("measured_on", { ascending: false }).limit(1),
+  ]);
+  const weights = movingAverage((w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! })));
+  const lastW = weights.at(-1);
+  const avg7ago = lastW ? avgAt(weights, addDays(lastW.date, -7)) : null;
+  const kcal = (m ?? []).reduce((s, r) => s + (toNum(r.kcal) ?? 0), 0);
+  const prot = (m ?? []).reduce((s, r) => s + (toNum(r.protein_g) ?? 0), 0);
+  const study = a?.[0];
+
   return (
     <>
       <PageHeader title="Panel" subtitle={<Today />} />
 
       {/* Indicadores clave. Por ahora vacíos: se llenan en las etapas 2 a 6. */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Peso" value="—" unit="kg" hint="Se carga en la etapa 2" />
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <Stat label="Peso (prom. 7 días)" value={fmt(lastW?.avg)} unit="kg"
+          hint={lastW ? `${fmtDelta(avg7ago !== null ? lastW.avg - avg7ago : null) ?? "±0"} kg en 7 días` : "Cargalo en Cuerpo"} />
+        <Stat label="Hoy comiste" value={fmt(kcal, 0)} unit="kcal" hint={`${fmt(prot, 0)} g de proteínas`} />
+        <Stat label="Suma 6 pliegues" value={fmt(toNum(study?.sum_6_skinfolds))} unit="mm"
+          hint={study ? `Estudio del ${shortDate(study.measured_on)}` : "Cargalo en Cuerpo → Antropometría"} />
         <Stat label="Carga semanal" value="—" unit="min" hint="Llega con Strava (etapa 3)" />
         <Stat label="HRV" value="—" unit="ms" hint="Llega con Garmin (etapa 4)" />
         <Stat label="ACWR" value="—" hint="Se calcula en la etapa 6" />

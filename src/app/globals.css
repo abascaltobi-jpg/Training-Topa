@@ -26,3 +26,18 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
+
+/* Estilos de formularios y botones, reutilizados en toda la app */
+@layer components {
+  .input {
+    @apply w-full rounded-lg border border-line bg-background px-3 py-2 text-sm text-foreground
+      placeholder:text-muted/60 focus:border-accent focus:outline-none;
+  }
+  .btn-primary {
+    @apply rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-black transition-opacity
+      hover:opacity-90 disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply rounded-lg px-3 py-1.5 text-sm text-muted transition-colors hover:bg-white/5 hover:text-foreground;
+  }
+}
