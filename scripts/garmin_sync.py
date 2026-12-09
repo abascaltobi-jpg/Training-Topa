@@ -222,7 +222,9 @@ def main() -> int:
     try:
         have_strength = db.select("strength_sessions", {"user_id": f"eq.{user_id}", "select": "id", "limit": "1"})
         since = (today - dt.timedelta(days=21)).isoformat() if have_strength else "2015-01-01"
-        acts = api.get_activities_by_date(since, today.isoformat(), "strength_training") or []
+        # Para Garmin "fuerza" es un subtipo de "fitness_equipment": pedimos ese tipo y filtramos.
+        acts = [a for a in (api.get_activities_by_date(since, today.isoformat(), "fitness_equipment") or [])
+                if _get(a, "activityType", "typeKey") == "strength_training"]
         step = "leer actividades de Strava para unirlas"
         strava = db.select("activities", {"user_id": f"eq.{user_id}", "select": "id,start_date",
                                           "sport_type": "in.(WeightTraining,Workout,Crossfit)"})
