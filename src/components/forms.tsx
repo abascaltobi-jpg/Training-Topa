@@ -6,18 +6,20 @@ import type { ActionResult } from "@/lib/types";
 
 /** Formulario que muestra errores, y se limpia solo cuando se guardó bien. */
 export function ActionForm({
-  action, children, className = "", submitLabel = "Guardar",
+  action, children, className = "", submitLabel = "Guardar", resetOnSuccess = true,
 }: {
   action: (prev: ActionResult, fd: FormData) => Promise<ActionResult>;
   children: ReactNode;
   className?: string;
   submitLabel?: string;
+  /** Vaciar el formulario después de guardar (sí para cargas nuevas, no para editar). */
+  resetOnSuccess?: boolean;
 }) {
   const [state, formAction] = useActionState(action, null);
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok) ref.current?.reset();
-  }, [state]);
+    if (state?.ok && resetOnSuccess) ref.current?.reset();
+  }, [state, resetOnSuccess]);
   return (
     <form ref={ref} action={formAction} className={className}>
       {children}

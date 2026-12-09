@@ -122,3 +122,20 @@ async function remove(table: "weigh_ins" | "anthropometry" | "meals", fd: FormDa
 export async function deleteWeighIn(fd: FormData) { await remove("weigh_ins", fd, ["/cuerpo", "/"]); }
 export async function deleteAnthropometry(fd: FormData) { await remove("anthropometry", fd, ["/cuerpo/antropometria", "/"]); }
 export async function deleteMeal(fd: FormData) { await remove("meals", fd, ["/alimentacion", "/"]); }
+
+// ───────────── Objetivos de alimentación por día de la semana ─────────────
+export async function saveNutritionTargets(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(["/alimentacion", "/alimentacion/objetivos", "/"], async () => {
+    const rows = [0, 1, 2, 3, 4, 5, 6].map((wd) => ({
+      weekday: wd,
+      day_label: text(fd, `label_${wd}`),
+      kcal: num(fd, `kcal_${wd}`, "Calorías", 0, 10000),
+      protein_g: num(fd, `protein_${wd}`, "Proteínas", 0, 1000),
+      carbs_g: num(fd, `carbs_${wd}`, "Carbohidratos", 0, 2000),
+      fat_g: num(fd, `fat_${wd}`, "Grasas", 0, 1000),
+      updated_at: new Date().toISOString(),
+    }));
+    const supabase = await createClient();
+    return supabase.from("nutrition_targets").upsert(rows, { onConflict: "user_id,weekday" });
+  });
+}

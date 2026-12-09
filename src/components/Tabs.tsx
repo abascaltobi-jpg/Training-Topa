@@ -19,6 +19,11 @@ export const CUERPO_TABS = [
   { href: "/cuerpo/antropometria", label: "Antropometría" },
 ];
 
+export const ALIMENTACION_TABS = [
+  { href: "/alimentacion", label: "Diario" },
+  { href: "/alimentacion/objetivos", label: "Objetivos por día" },
+];
+
 /** Selector de rango de tiempo para los gráficos. */
 export function RangePicker({ base, current, options }: { base: string; current: number; options: number[] }) {
   return (

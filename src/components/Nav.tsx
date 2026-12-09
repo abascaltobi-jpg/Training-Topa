@@ -18,8 +18,8 @@ export function Sidebar() {
   return (
     <aside className="hidden md:flex md:w-60 shrink-0 flex-col border-r border-line bg-panel px-3 py-6">
       <Link href="/" className="mb-8 flex items-center gap-2 px-3">
-        <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent font-bold text-black">R</span>
-        <span className="text-lg font-semibold tracking-tight">Rendimiento</span>
+        <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent font-bold text-black">T</span>
+        <span className="text-lg font-semibold tracking-tight">Training Topa</span>
       </Link>
       <nav className="flex flex-col gap-1">
         {NAV_ITEMS.map((item) => {
@@ -66,8 +66,8 @@ export function MobileTopBar() {
   return (
     <header className="flex items-center justify-between border-b border-line px-4 py-2 md:hidden">
       <Link href="/" className="flex items-center gap-2">
-        <span className="grid h-7 w-7 place-items-center rounded-md bg-accent text-sm font-bold text-black">R</span>
-        <span className="font-semibold tracking-tight">Rendimiento</span>
+        <span className="grid h-7 w-7 place-items-center rounded-md bg-accent text-sm font-bold text-black">T</span>
+        <span className="font-semibold tracking-tight">Training Topa</span>
       </Link>
       <form action={signOut}>
         <button className="btn-ghost">Salir</button>

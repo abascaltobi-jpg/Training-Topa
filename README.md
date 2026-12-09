@@ -1,4 +1,4 @@
-# Rendimiento
+# Training Topa
 
 App web para seguir entrenamientos, alimentación y evolución física.
 

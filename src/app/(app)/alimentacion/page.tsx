@@ -3,11 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, longDate, todayISO, toNum } from "@/lib/format";
-import { MEAL_TYPES } from "@/lib/types";
+import { MEAL_TYPES, WEEKDAYS } from "@/lib/types";
+import { MacroProgress } from "@/components/MacroProgress";
+import { ALIMENTACION_TABS, Tabs } from "@/components/Tabs";
 import { addMeal, deleteMeal } from "../actions";
 import { ActionForm, DeleteButton, Field } from "@/components/forms";
 import { TrendChart } from "@/components/TrendChart";
-import { Card, PageHeader, Stat } from "@/components/ui";
+import { Card, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Alimentación" };
 
@@ -21,13 +23,20 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
   const day = typeof sp.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.fecha) ? sp.fecha : today;
   const from = addDays(today, -29);
 
-  const [{ data: mealsData }, { data: weightData }] = await Promise.all([
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+  const [{ data: mealsData }, { data: weightData }, { data: targetData }] = await Promise.all([
     supabase.from("meals")
       .select("id, eaten_on, meal_type, description, kcal, protein_g, carbs_g, fat_g")
       .gte("eaten_on", from < day ? from : day)
       .order("created_at", { ascending: true }),
     supabase.from("weigh_ins").select("weight_kg").order("measured_on", { ascending: false }).limit(1),
+    supabase.from("nutrition_targets").select("*").eq("weekday", weekday).maybeSingle(),
   ]);
+  const target = targetData
+    ? { label: targetData.day_label as string | null, kcal: toNum(targetData.kcal), p: toNum(targetData.protein_g), c: toNum(targetData.carbs_g), f: toNum(targetData.fat_g) }
+    : null;
+  const hasTarget = target && [target.kcal, target.p, target.c, target.f].some((v) => v !== null);
+  const dayName = WEEKDAYS.find((w) => w.weekday === weekday)!.label;
 
   const meals: Meal[] = (mealsData ?? []).map((m) => ({
     id: m.id, date: m.eaten_on, type: m.meal_type, description: m.description,
@@ -49,6 +58,7 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
   return (
     <>
       <PageHeader title="Alimentación" subtitle="Comidas, calorías y macronutrientes" />
+      <Tabs items={ALIMENTACION_TABS} active="/alimentacion" />
 
       <div className="mb-4 flex items-center gap-2">
         <Link href={`/alimentacion?fecha=${addDays(day, -1)}`} className="btn-ghost" aria-label="Día anterior">←</Link>
@@ -57,15 +67,31 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
         {day !== today && <Link href="/alimentacion" className="btn-ghost text-accent">Ir a hoy</Link>}
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat label="Calorías" value={fmt(sum(dayMeals, "kcal"), 0)} unit="kcal" />
-        <Stat label="Proteínas" value={fmt(protein, 0)} unit="g"
-          hint={weight ? `${fmt(protein / weight)} g por kg de peso` : "Cargá un pesaje para ver g/kg"} />
-        <Stat label="Carbohidratos" value={fmt(sum(dayMeals, "c"), 0)} unit="g"
-          hint={weight ? `${fmt(sum(dayMeals, "c") / weight)} g por kg` : undefined} />
-        <Stat label="Grasas" value={fmt(sum(dayMeals, "f"), 0)} unit="g" />
-        <Stat label="Comidas" value={String(dayMeals.length)} />
-      </div>
+      <Card className="mb-6">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-medium">
+            {day === today ? "Lo que necesitás hoy" : `Objetivo del ${dayName.toLowerCase()}`}
+            {hasTarget && target?.label && <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">{target.label}</span>}
+          </h2>
+          {!hasTarget && (
+            <Link href="/alimentacion/objetivos" className="text-xs text-accent hover:underline">
+              Cargar objetivo de los {dayName.toLowerCase()}{dayName.endsWith("s") ? "" : "s"} →
+            </Link>
+          )}
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <MacroProgress label="Calorías" unit="kcal" eaten={sum(dayMeals, "kcal")} target={target?.kcal ?? null} />
+          <MacroProgress label="Proteínas" unit="g" eaten={protein} target={target?.p ?? null} />
+          <MacroProgress label="Carbohidratos" unit="g" eaten={sum(dayMeals, "c")} target={target?.c ?? null} />
+          <MacroProgress label="Grasas" unit="g" eaten={sum(dayMeals, "f")} target={target?.f ?? null} />
+        </div>
+        {weight && (
+          <p className="mt-4 border-t border-line pt-3 text-xs tabular-nums text-muted">
+            Por kg de peso ({fmt(weight)} kg): proteínas {fmt(protein / weight)} g/kg · carbohidratos {fmt(sum(dayMeals, "c") / weight)} g/kg
+            {hasTarget && target?.p ? ` · objetivo de proteínas ${fmt(target.p / weight)} g/kg` : ""}
+          </p>
+        )}
+      </Card>
 
       <div className="mb-6 grid gap-3 lg:grid-cols-3">
         <Card title="Comidas del día" className="lg:col-span-2">
