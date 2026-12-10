@@ -1,21 +1,16 @@
-// Progreso: lo de mediano plazo. Proyección al objetivo, progresión por ejercicio,
-// series por músculo, indicadores de la semana y próximos objetivos.
+// Progreso: lo de mediano plazo. Proyección al objetivo, próximos objetivos e indicadores.
+// (La progresión por ejercicio y las series por músculo están en Entrenamiento → Fuerza.)
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, shortDate, todayISO, toNum } from "@/lib/format";
 import { dailyWeights } from "@/lib/nutrition";
-import { fmtDuration, isLegSport, isRun, isStrength, sportLabel, weekStart } from "@/lib/training";
-import { loadGym } from "@/lib/gym";
+import { fmtDuration, isRun, isStrength, weekStart } from "@/lib/training";
 import { acwrZone, loadActivities, loadSeries } from "@/lib/load";
 import { LEVEL_UI } from "@/components/RecoveryLight";
 import { daysBetween, loadPlan } from "@/lib/plan";
-import { muscleWeeks } from "@/lib/muscleWeek";
 import { projectWeight } from "@/lib/projection";
-import { progressionSeries } from "@/lib/dashboard";
-import { MuscleVolume } from "@/components/MuscleVolume";
-import { ExerciseProgress } from "@/components/ExerciseProgress";
 import { WeightProjection } from "@/components/WeightProjection";
 
 export const metadata: Metadata = { title: "Progreso" };
@@ -23,12 +18,12 @@ export const metadata: Metadata = { title: "Progreso" };
 export default async function ProgresoPage() {
   const supabase = await createClient();
   const today = todayISO();
-  const [{ data: w }, { data: a }, { data: conn }, plan, gym, loadActs] = await Promise.all([
+  const [{ data: w }, { data: a }, { data: conn }, plan, loadActs] = await Promise.all([
     supabase.from("weigh_ins").select("measured_on, measured_at, created_at, weight_kg").order("measured_on", { ascending: true }),
     supabase.from("anthropometry").select("measured_on, sum_6_skinfolds, weight_kg, fat_mass_kg")
       .order("measured_on", { ascending: false }).limit(1),
     supabase.from("strava_connections").select("athlete_id").maybeSingle(),
-    loadPlan(supabase), loadGym(supabase), loadActivities(supabase),
+    loadPlan(supabase), loadActivities(supabase),
   ]);
 
   // Peso y proyección. La composición se ancla al último ISAK (no a la balanza).
@@ -40,14 +35,6 @@ export default async function ProgresoPage() {
     ?? plan.goals.find((g) => !g.done && g.due && g.due > today);
   const proj = trip ? projectWeight(raw, today, trip.due!, anchor) : null;
 
-  // Gimnasio
-  const weeks = muscleWeeks(gym.sessions, gym.catalog, weekStart(today), 4).map((wk) => ({
-    ...wk,
-    sports: loadActs.filter((x) => isLegSport(x.sport) && x.date >= wk.start && x.date <= addDays(wk.start, 6))
-      .map((x) => ({ name: sportLabel(x.sport), minutes: x.minutes })),
-  }));
-  const series = progressionSeries(gym.sessions, gym.catalog);
-
   // Indicadores
   const loadNow = loadSeries(loadActs, today).at(-1);
   const acwr = acwrZone(loadNow?.acwr ?? null);
@@ -58,7 +45,7 @@ export default async function ProgresoPage() {
 
   return (
     <>
-      <PageHeader title="Progreso" subtitle="Hacia dónde vas: proyección, fuerza y objetivos" />
+      <PageHeader title="Progreso" subtitle="Hacia dónde vas: proyección y objetivos" />
 
       <div className="mb-3 grid gap-3 lg:grid-cols-2">
         <Card title={trip ? `Proyección a ${trip.title} (${shortDate(trip.due!)})` : "Proyección"}>
@@ -72,15 +59,6 @@ export default async function ProgresoPage() {
               (de las últimas 4 semanas). Hoy hay {raw.filter((r) => r.date >= addDays(today, -28)).length}.
             </p>
           )}
-        </Card>
-        <Card title="Progresión por ejercicio" href="/entrenamientos/gimnasio" hrefLabel="Fuerza">
-          <ExerciseProgress series={series} />
-        </Card>
-      </div>
-
-      <div className="mb-3 grid gap-3 lg:grid-cols-2">
-        <Card title="Series por músculo" href="/entrenamientos/gimnasio" hrefLabel="Fuerza">
-          <MuscleVolume weeks={weeks} />
         </Card>
         <Card title="Próximos objetivos" href="/objetivos" hrefLabel="Todos">
           {nextGoals.length === 0 ? (

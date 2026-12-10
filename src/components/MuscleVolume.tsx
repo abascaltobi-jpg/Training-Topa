@@ -11,6 +11,7 @@ const STATE = {
   low: { label: "bajo", icon: "▲", bar: "bg-st-low", text: "text-warn" },
   ok: { label: "en rango", icon: "✓", bar: "bg-st-ok", text: "text-good" },
   high: { label: "exceso", icon: "■", bar: "bg-st-high", text: "text-bad" },
+  none: { label: "sin meta propia", icon: "", bar: "bg-muted/50", text: "text-muted" },
 };
 const stateOf = (v: number) => (v < LOW ? STATE.low : v > HIGH ? STATE.high : STATE.ok);
 
@@ -34,8 +35,8 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
   const max = Math.max(HIGH + 4, ...weeks.flatMap((w) => Object.values(w.groups).map((g) => Math.ceil(g.sets) + 2)));
   const x = (v: number) => `${(Math.min(v, max) / max) * 100}%`;
   const empty = rows.every((r) => r.sets === 0);
-  const shortUpper = rows.filter((r) => r.zone !== "pierna" && r.sets < LOW);
-  const legs = rows.filter((r) => r.zone === "pierna" && r.key !== "gemelos").reduce((s, r) => s + r.sets, 0);
+  const shortUpper = rows.filter((r) => (r.zone === "sup" || r.zone === "abs") && r.sets < LOW);
+  const legs = rows.filter((r) => r.key === "cuadriceps" || r.key === "isquios").reduce((s, r) => s + r.sets, 0);
   const current = wi === weeks.length - 1;
   const sports = week.sports ?? [];
   const sportMin = sports.reduce((s, x) => s + x.minutes, 0);
@@ -57,7 +58,8 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
       ) : (
         <ul className="space-y-1">
           {rows.map((r) => {
-            const st = stateOf(r.sets);
+            const st = r.zone === "extra" ? STATE.none : stateOf(r.sets);
+            const legZero = r.sets === 0 && r.zone === "pierna" && !sportMin;
             const isOpen = open === r.key;
             return (
               <li key={r.key}>
@@ -65,7 +67,7 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
                   className="flex w-full items-center gap-2 rounded-md py-1 text-left text-sm hover:bg-foreground/[0.03]">
                   <span className="w-[5.5rem] shrink-0">
                     {r.label}
-                    {priority && r.zone !== "pierna" && <span className="ml-1 align-middle text-[10px] text-muted" title="Prioridad de la fase">★</span>}
+                    {priority && (r.zone === "sup" || r.zone === "abs") && <span className="ml-1 align-middle text-[10px] text-muted" title="Prioridad de la fase">★</span>}
                   </span>
                   <span className="relative h-4 min-w-0 flex-1">
                     <span className="absolute inset-y-0 rounded-sm bg-foreground/[0.08]" style={{ left: x(LOW), width: `${((HIGH - LOW) / max) * 100}%` }} />
@@ -74,8 +76,8 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
                   <span className="w-[4.5rem] shrink-0 text-right tabular-nums">
                     <span className="font-medium">{n(r.sets)}</span> <span className="text-xs text-muted">series</span>
                   </span>
-                  <span className={`w-4 shrink-0 text-center text-xs ${r.sets === 0 && r.zone === "pierna" && !sportMin ? "text-bad" : st.text}`} title={st.label}>
-                    {r.sets === 0 && r.zone === "pierna" && !sportMin ? "■" : st.icon}
+                  <span className={`w-4 shrink-0 text-center text-xs ${legZero ? "text-bad" : st.text}`} title={st.label}>
+                    {legZero ? "■" : st.icon}
                   </span>
                   <Spark values={r.hist} max={max} />
                 </button>

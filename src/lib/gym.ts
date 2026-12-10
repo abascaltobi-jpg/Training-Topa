@@ -1,6 +1,7 @@
 // Gimnasio: une los nombres de Garmin y Strava, calcula músculos trabajados, 1RM estimado y récords.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { toNum } from "./format";
+import { EXTRA_ES, GARMIN_EXTRA_ALIAS, specMuscles } from "./muscleMap";
 
 export const UNKNOWN = "Unknown";
 
@@ -61,6 +62,7 @@ export type GymSession = {
 export function canonical(name: string | null, category?: string | null): string {
   if (!name) return UNKNOWN;
   if (GARMIN_ALIAS[name]) return GARMIN_ALIAS[name];
+  if (GARMIN_EXTRA_ALIAS[name]) return GARMIN_EXTRA_ALIAS[name];
   if (/^[A-Z0-9_]+$/.test(name)) {
     // Nombre de Garmin sin equivalencia: lo pasamos a "Title Case" para que se lea.
     return name.toLowerCase().split("_").map((w) => w[0]?.toUpperCase() + w.slice(1)).join(" ") || (category ?? UNKNOWN);
@@ -87,7 +89,7 @@ export class Catalog {
   }
   label(name: string) {
     if (name === UNKNOWN) return "Sin identificar";
-    return this.map.get(name)?.name_es ?? name;
+    return this.map.get(name)?.name_es ?? EXTRA_ES[name] ?? name;
   }
   /** Ejercicios de abdominales: se siguen por repeticiones, el 1RM no tiene sentido. */
   repsOnly(name: string) {
@@ -97,7 +99,8 @@ export class Catalog {
    *  (El segundo parámetro queda por compatibilidad: ya no se usa la categoría de Garmin, que a veces está mal.) */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   muscles(name: string, _category?: string | null): string[] {
-    return this.map.get(name)?.muscle_groups ?? [];
+    // Primero el mapeo del entrenador; si el ejercicio no está ahí, el catálogo.
+    return specMuscles(name, this.map.get(name)?.name_es) ?? this.map.get(name)?.muscle_groups ?? [];
   }
   /** ¿Sabemos qué músculos trabaja? (los "sin mapear" se listan en Ajustes para completarlos). */
   isMapped(name: string) {

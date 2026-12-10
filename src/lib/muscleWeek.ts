@@ -2,7 +2,7 @@
 import { addDays } from "./format";
 import type { Catalog, GymSession } from "./gym";
 
-export const GROUPS: { key: string; label: string; muscles: string[]; zone: "sup" | "pierna" | "abs" }[] = [
+export const GROUPS: { key: string; label: string; muscles: string[]; zone: "sup" | "pierna" | "abs" | "extra" }[] = [
   { key: "pecho", label: "Pecho", muscles: ["Chest"], zone: "sup" },
   { key: "espalda", label: "Espalda", muscles: ["Lats", "Trapezius"], zone: "sup" },
   { key: "hombros", label: "Hombros", muscles: ["Shoulders"], zone: "sup" },
@@ -10,8 +10,11 @@ export const GROUPS: { key: string; label: string; muscles: string[]; zone: "sup
   { key: "triceps", label: "Tríceps", muscles: ["Triceps"], zone: "sup" },
   { key: "cuadriceps", label: "Cuádriceps", muscles: ["Quadriceps"], zone: "pierna" },
   { key: "isquios", label: "Isquios", muscles: ["Hamstrings"], zone: "pierna" },
+  { key: "gluteos", label: "Glúteos", muscles: ["Glutes"], zone: "pierna" },
   { key: "gemelos", label: "Gemelos", muscles: ["Calves"], zone: "pierna" },
   { key: "abs", label: "Abs", muscles: ["Abdominals"], zone: "abs" },
+  // Sin franja recomendada propia: se muestra, pero no se marca como bajo
+  { key: "aductores", label: "Aductores", muscles: ["Adductors"], zone: "extra" },
 ];
 
 export type GroupWeek = { sets: number; exercises: { name: string; sets: number }[] };

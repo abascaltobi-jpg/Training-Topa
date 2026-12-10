@@ -10,6 +10,13 @@ import { GymExplorer, type ExerciseRow, type SessionRow } from "@/components/Gym
 import { TrendChart } from "@/components/TrendChart";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { GarminSync } from "@/components/GarminSync";
+import { MuscleVolume } from "@/components/MuscleVolume";
+import { MuscleHeatmap } from "@/components/MuscleHeatmap";
+import { ExerciseProgress } from "@/components/ExerciseProgress";
+import { muscleWeeks } from "@/lib/muscleWeek";
+import { progressionSeries } from "@/lib/dashboard";
+import { loadActivities } from "@/lib/load";
+import { isLegSport, sportLabel } from "@/lib/training";
 import { garminSyncConfigured, lastGarminData, lastGarminRun } from "@/lib/garminSync";
 
 
@@ -21,7 +28,7 @@ export default async function GimnasioPage(props: PageProps<"/entrenamientos/gim
   const [gLast, gRun] = await Promise.all([lastGarminData(supabase), lastGarminRun()]);
   const garmin = <div className="mb-4"><GarminSync lastData={gLast} run={gRun} configured={garminSyncConfigured()} /></div>;
   const today = todayISO();
-  const [{ sessions, catalog }, plan] = await Promise.all([loadGym(supabase), loadPlan(supabase)]);
+  const [{ sessions, catalog }, plan, acts] = await Promise.all([loadGym(supabase), loadPlan(supabase), loadActivities(supabase)]);
 
   const thisMonday = weekStart(today);
   const from12 = addDays(thisMonday, -7 * 11);
@@ -80,6 +87,13 @@ export default async function GimnasioPage(props: PageProps<"/entrenamientos/gim
     );
   }
 
+  // Series efectivas por grupo (mapeo del entrenador), con los deportes de pierna de cada semana
+  const groupWeeks = muscleWeeks(sessions, catalog, thisMonday, 8).map((w) => ({
+    ...w,
+    sports: acts.filter((x) => isLegSport(x.sport) && x.date >= w.start && x.date <= addDays(w.start, 6))
+      .map((x) => ({ name: sportLabel(x.sport), minutes: x.minutes })),
+  }));
+
   return (
     <>
       <PageHeader title="Entrenamientos" subtitle="Registro, volumen, rendimiento y progreso" />
@@ -102,6 +116,19 @@ export default async function GimnasioPage(props: PageProps<"/entrenamientos/gim
           <TrendChart data={byWeek.map((w) => ({ date: w.week, value: Math.round(w.tons * 10) / 10 }))} unit="t" kind="bar" period="week" height={200} />
         </Card>
       </div>
+
+      <div className="mb-6 grid gap-3 lg:grid-cols-2">
+        <Card title="Series por grupo muscular">
+          <MuscleVolume weeks={groupWeeks.slice(-4)} />
+        </Card>
+        <Card title="Progresión · 1RM estimado">
+          <ExerciseProgress series={progressionSeries(sessions, catalog)} />
+        </Card>
+      </div>
+
+      <Card title="Mapa de calor · series por grupo, últimas 8 semanas" className="mb-6">
+        <MuscleHeatmap weeks={groupWeeks} />
+      </Card>
 
       <GymExplorer muscles={muscles} scale={scale} byMuscle={now.byMuscle} exercisesBy={exercisesByMuscle(last7, catalog)}
         weekly={weekly} exercises={exRows} sessions={sessionRows} unknown={now.unknown} initial={sel} />
