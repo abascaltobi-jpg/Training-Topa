@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Area, CartesianGrid, ComposedChart, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 
-import { avgAt, DAY, iso, withAvg, type Raw } from "@/lib/weightAvg";
+import { avgAt, avgDateAt, DAY, iso, withAvg, type Raw } from "@/lib/weightAvg";
 
 const nf = (n: number, d = 1) => n.toLocaleString("es-AR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const dmy = (t: number) => new Date(t).toLocaleDateString("es-AR", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "");
@@ -30,12 +30,16 @@ export function WeightTrend({ raw, goalDown = true, target }: { raw: Raw[]; goal
   const all = withAvg(raw);
   const last = all.at(-1)!;
   const cur = avgAt(all, last.date);
+  const curDate = avgDateAt(all, last.date);
   const delta = (days: number) => {
     const ref = avgAt(all, iso(last.t - days * DAY));
     return cur != null && ref != null && all[0].date <= iso(last.t - days * DAY) ? cur - ref : null;
   };
   const rows = range ? all.filter((r) => r.t >= last.t - range * DAY) : all;
-  const vals = rows.flatMap((r) => (r.avg != null ? [r.value, r.avg] : [r.value])).concat(target != null ? [target] : []);
+  const data = rows.flatMap((r) => (r.avg != null ? [r.value, r.avg] : [r.value]));
+  // El eje sigue el rango real de los datos: la meta solo se dibuja si queda cerca (si no, se aclara abajo).
+  const showTarget = target != null && data.length > 0 && target >= Math.min(...data) - 3 && target <= Math.max(...data) + 3;
+  const vals = data.concat(showTarget ? [target!] : []);
   const domain: [number, number] = [Math.floor((Math.min(...vals) - 0.5) * 2) / 2, Math.ceil((Math.max(...vals) + 0.5) * 2) / 2];
 
   return (
@@ -43,7 +47,7 @@ export function WeightTrend({ raw, goalDown = true, target }: { raw: Raw[]; goal
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <p>
           <span className="text-3xl font-semibold tabular-nums">{nf(cur ?? last.value)} kg</span>
-          <span className="ml-1.5 text-xs text-muted">{cur != null ? "media 7 días" : "último pesaje"}</span>
+          <span className="ml-1.5 text-xs text-muted">{cur != null ? `media 7 días${curDate && curDate !== last.date ? ` al ${curDate.slice(8)}/${curDate.slice(5, 7)}` : ""}` : "último pesaje"}</span>
         </p>
         <Chip d={delta(7)} days={7} big goalDown={goalDown} />
         <Chip d={delta(30)} days={30} goalDown={goalDown} />
@@ -65,8 +69,8 @@ export function WeightTrend({ raw, goalDown = true, target }: { raw: Raw[]; goal
                 stroke="var(--muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--line)" }} minTickGap={28} />
               <YAxis domain={domain} tickCount={5} allowDecimals stroke="var(--muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={40}
                 tickFormatter={(v: number) => nf(v)} />
-              {target != null && (
-                <ReferenceLine y={target} stroke="var(--muted)" strokeDasharray="4 4"
+              {showTarget && (
+                <ReferenceLine y={target!} stroke="var(--muted)" strokeDasharray="4 4"
                   label={{ value: `meta ${nf(target)}`, fill: "var(--muted)", fontSize: 11, position: "insideBottomRight" }} />
               )}
               <Tooltip cursor={{ stroke: "var(--muted)", strokeDasharray: "3 3" }} content={({ active, payload }) => {
@@ -89,7 +93,8 @@ export function WeightTrend({ raw, goalDown = true, target }: { raw: Raw[]; goal
       <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
         <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-1.5 rounded-full bg-muted/50" />Cada pesaje</span>
         <span className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 bg-trend" />Media 7 días</span>
-        {target != null && <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t border-dashed border-muted" />Meta</span>}
+        {showTarget && <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t border-dashed border-muted" />Meta</span>}
+        {target != null && !showTarget && <span>Meta {nf(target)} kg (fuera del rango del gráfico)</span>}
         <span>Tocá o pasá el dedo por el gráfico para ver cada día</span>
       </p>
     </div>

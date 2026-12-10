@@ -471,3 +471,12 @@ export async function saveCheckin(_prev: ActionResult, fd: FormData): Promise<Ac
     return supabase.from("daily_checkins").upsert(row, { onConflict: "user_id,day" });
   });
 }
+
+// ───────────── Peso meta (línea punteada en la tendencia) ─────────────
+export async function saveWeightGoal(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(["/cuerpo", "/"], async () => {
+    const target = num(fd, "target_weight_kg", "Peso meta", 30, 250);
+    const supabase = await createClient();
+    return supabase.from("nutrition_plan").upsert({ target_weight_kg: target, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  });
+}

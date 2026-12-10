@@ -12,6 +12,8 @@ export function withAvg(raw: Raw[]) {
     return { ...r, t: ts(r.date), avg: win.length >= 2 ? win.reduce((s, x) => s + x.value, 0) / win.length : null };
   });
 }
+/** Fecha de la última media disponible (puede ser anterior al último pesaje si después hubo uno solo). */
+export const avgDateAt = (rows: ReturnType<typeof withAvg>, d: string) => [...rows].reverse().find((r) => r.date <= d && r.avg != null)?.date ?? null;
 /** Última media disponible en o antes de una fecha. */
 export const avgAt = (rows: ReturnType<typeof withAvg>, d: string) => [...rows].reverse().find((r) => r.date <= d && r.avg != null)?.avg ?? null;
 

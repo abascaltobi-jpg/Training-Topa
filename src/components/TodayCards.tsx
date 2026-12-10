@@ -1,7 +1,7 @@
 // Tarjetas chicas del panel Hoy: balance del día, pasos y peso resumido.
 // Son del lado del servidor (sin interacción): HTML y SVG simples.
 import { fmt } from "@/lib/format";
-import { avgDelta, withAvg, type Raw } from "@/lib/weightAvg";
+import { avgDateAt, avgDelta, withAvg, type Raw } from "@/lib/weightAvg";
 import { Chip } from "@/components/WeightTrend";
 
 const empty = (t: string) => <p className="rounded-lg border border-dashed border-line px-3 py-6 text-center text-sm text-muted">{t}</p>;
@@ -83,6 +83,7 @@ export function WeightMini({ raw }: { raw: Raw[] }) {
   const rows = withAvg(raw);
   const { cur, delta } = avgDelta(rows, 7);
   const last = rows.at(-1)!;
+  const curDate = avgDateAt(rows, last.date);
   const pts = rows.filter((r) => r.avg != null && r.t >= last.t - 28 * 86400e3);
   let line = null;
   if (pts.length >= 2) {
@@ -99,7 +100,7 @@ export function WeightMini({ raw }: { raw: Raw[] }) {
     <div>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-3xl font-semibold tabular-nums">{fmt(cur ?? last.value, 1)} kg</span>
-        <span className="text-xs text-muted">{cur != null ? "media 7 días" : "último pesaje"}</span>
+        <span className="text-xs text-muted">{cur != null ? `media 7 días${curDate && curDate !== last.date ? ` al ${curDate.slice(8)}/${curDate.slice(5, 7)}` : ""}` : "último pesaje"}</span>
         <Chip d={delta} days={7} goalDown />
       </p>
       {line ?? <p className="mt-3 text-xs text-muted">Con 2 pesajes en una semana aparece la línea de tendencia.</p>}

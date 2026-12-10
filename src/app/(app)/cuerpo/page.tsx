@@ -6,28 +6,28 @@ import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, fmtDelta, nowTimeAR, shortDate, todayISO, toNum } from "@/lib/format";
 import { dailyWeights } from "@/lib/nutrition";
 import Link from "next/link";
-import { avgAt, movingAverage } from "@/lib/stats";
-import { addWeighIn, deleteWeighIn } from "../actions";
+import { withAvg as rolling } from "@/lib/weightAvg";
+import { addWeighIn, deleteWeighIn, saveWeightGoal } from "../actions";
+import { WeightTrend } from "@/components/WeightTrend";
 import { ActionForm, DeleteButton, Field } from "@/components/forms";
-import { TrendChart } from "@/components/TrendChart";
-import { CUERPO_TABS, RangePicker, Tabs } from "@/components/Tabs";
-import { Card, PageHeader, Stat } from "@/components/ui";
+import { CUERPO_TABS, Tabs } from "@/components/Tabs";
+import { Card, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Cuerpo" };
-const RANGES = [30, 90, 365];
 
-export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
-  const sp = await props.searchParams;
-  const days = RANGES.includes(Number(sp.dias)) ? Number(sp.dias) : 90;
+export default async function CuerpoPage() {
   const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
   const today = todayISO();
 
-  const { data } = await supabase
+  const [{ data }, { data: np }] = await Promise.all([supabase
     .from("weigh_ins")
     .select("id, measured_on, measured_at, created_at, weight_kg, body_fat_pct, muscle_pct, visceral_fat, notes")
     .gte("measured_on", addDays(today, -400))
     .order("measured_on", { ascending: true })
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true }),
+    supabase.from("nutrition_plan").select("target_weight_kg").maybeSingle(),
+  ]);
+  const goal = toNum(np?.target_weight_kg);
 
   const counted = new Set(dailyWeights(data ?? []).map((r) => r.id as string));
   const all = (data ?? []).map((r) => ({
@@ -41,41 +41,30 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
     visceral: toNum(r.visceral_fat),
     notes: r.notes as string | null,
   }));
-  const rows = all.filter((r) => r.counts); // un valor por día alimenta el promedio
-  const withAvg = movingAverage(rows, 7);
-  const last = withAvg.at(-1);
-  const avgNow = last?.avg ?? null;
-  const avg7ago = avgAt(withAvg, addDays(last?.date ?? today, -7));
-  const avg30ago = avgAt(withAvg, addDays(last?.date ?? today, -30));
+  const rows = all.filter((r) => r.counts); // un valor por día alimenta la media móvil
+  const avgById = new Map(rolling(rows).map((r, i) => [rows[i].id, r.avg]));
   // Para % grasa, % músculo y visceral: último valor y cambio contra la medición anterior
   const lastTwo = (k: "fat" | "muscle" | "visceral") => {
     const s = rows.filter((r) => r[k] !== null);
     const a = s.at(-1), b = s.at(-2);
-    return { value: a?.[k] ?? null, hint: a ? (b ? `${fmtDelta(a[k]! - b[k]!)} vs. ${shortDate(b.date)}` : shortDate(a.date)) : "Sin datos",
-      series: s.filter((r) => r.date >= addDays(today, -days)).map((r) => ({ date: r.date, value: r[k]! })) };
+    return { value: a?.[k] ?? null, hint: a ? (b ? `${fmtDelta(a[k]! - b[k]!)} vs. ${shortDate(b.date)}` : shortDate(a.date)) : "Sin datos" };
   };
   const fat = lastTwo("fat"), muscle = lastTwo("muscle"), visceral = lastTwo("visceral");
-  const chartData = withAvg.filter((r) => r.date >= addDays(today, -days));
 
   return (
     <>
       <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría, recuperación y actividad" />
       <Tabs items={CUERPO_TABS} active="/cuerpo" />
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        <Stat label="Peso (prom. 7 días)" value={fmt(avgNow)} unit="kg"
-          hint={last ? `Último: ${fmt(last.value)} kg (${shortDate(last.date)})` : "Sin datos"} />
-        <Stat label="Cambio en 7 días" value={fmtDelta(avgNow !== null && avg7ago !== null ? avgNow - avg7ago : null) ?? "—"} unit="kg" hint="Del promedio de 7 días" />
-        <Stat label="Cambio en 30 días" value={fmtDelta(avgNow !== null && avg30ago !== null ? avgNow - avg30ago : null) ?? "—"} unit="kg" hint="Del promedio de 7 días" />
-      </div>
-
       <div className="mb-6 grid gap-3 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-medium text-muted">Evolución del peso (kg)</h2>
-            <RangePicker base="/cuerpo" current={days} options={RANGES} />
-          </div>
-          <TrendChart data={chartData} unit="kg" avgLabel="Promedio 7 días" />
+        <Card title="Tendencia de peso (Omron)" className="lg:col-span-2">
+          <WeightTrend raw={rows.map((r) => ({ date: r.date, value: r.value }))} goalDown target={goal} />
+          <details className="mt-3 border-t border-line pt-3 text-sm">
+            <summary className="cursor-pointer text-xs text-accent">{goal != null ? `Meta: ${fmt(goal)} kg · cambiar` : "Poner una meta de peso"}</summary>
+            <ActionForm action={saveWeightGoal} submitLabel="Guardar meta" resetOnSuccess={false} className="mt-2 max-w-xs">
+              <Field name="target_weight_kg" label="Peso meta (vacío = sin meta)" unit="kg" defaultValue={goal != null ? String(goal).replace(".", ",") : ""} placeholder="68,0" />
+            </ActionForm>
+          </details>
         </Card>
 
         <Card title="Nuevo pesaje">
@@ -139,7 +128,7 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
                     <td className="py-2 pr-4 text-right font-medium" title={r.counts ? undefined : "No cuenta: no es el primer pesaje del día"}>
                       {fmt(r.value)}{!r.counts && <span className="ml-1 text-xs font-normal">(no cuenta)</span>}
                     </td>
-                    <td className="py-2 pr-4 text-right text-muted">{fmt(withAvg.find((x) => x.id === r.id)?.avg ?? null)}</td>
+                    <td className="py-2 pr-4 text-right text-muted">{fmt(avgById.get(r.id) ?? null)}</td>
                     <td className="py-2 pr-4 text-right text-muted/70">{fmt(r.fat)}</td>
                     <td className="py-2 pr-4 text-right text-muted/70">{fmt(r.muscle)}</td>
                     <td className="py-2 pr-4 text-right text-muted/70">{fmt(r.visceral, 0)}</td>
