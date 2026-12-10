@@ -9,6 +9,7 @@ import { CUERPO_TABS, RangePicker, Tabs } from "@/components/Tabs";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { GarminSync } from "@/components/GarminSync";
 import { garminSyncConfigured, lastGarminData, lastGarminRun } from "@/lib/garminSync";
+import { CHECKIN_COLS, CHECKIN_FIELDS, type Checkin } from "@/lib/checkin";
 
 
 export const metadata: Metadata = { title: "Recuperación" };
@@ -35,7 +36,15 @@ export default async function RecuperacionPage(props: PageProps<"/cuerpo/recuper
   const supabase = await createClient();
   const today = todayISO();
 
-  const all = await loadRecovery(supabase, addDays(today, -Math.max(range, 60) - 30));
+  const [all, { data: ckData }] = await Promise.all([
+    loadRecovery(supabase, addDays(today, -Math.max(range, 60) - 30)),
+    supabase.from("daily_checkins").select(CHECKIN_COLS).gte("day", addDays(today, -13)).order("day", { ascending: false }),
+  ]);
+  const checkins = (ckData ?? []) as Checkin[];
+  const ckAvg = (k: (typeof CHECKIN_FIELDS)[number]["key"]) => {
+    const v = checkins.filter((c) => c.day > addDays(today, -7) && c[k] != null).map((c) => c[k]!);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
   const days = all.filter((d) => d.date > addDays(today, -range));
   const r = readiness(all, today);
   const last = all.at(-1);
@@ -52,7 +61,7 @@ export default async function RecuperacionPage(props: PageProps<"/cuerpo/recuper
   const [gLast, gRun] = await Promise.all([lastGarminData(supabase), lastGarminRun()]);
   const header = (
     <>
-      <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría y recuperación" />
+      <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría, recuperación y actividad" />
       <Tabs items={CUERPO_TABS} active="/cuerpo/recuperacion" />
       <div className="mb-4"><GarminSync lastData={gLast} run={gRun} configured={garminSyncConfigured()} /></div>
     </>
@@ -170,6 +179,45 @@ export default async function RecuperacionPage(props: PageProps<"/cuerpo/recuper
           <p className="mt-2 text-xs text-muted">Los pasos y el estrés del día de hoy siguen sumando hasta la próxima sincronización.</p>
         </Card>
       </div>
+
+      <Card title="Check-in subjetivo · últimos 14 días" className="mb-6">
+        {checkins.length === 0 ? (
+          <p className="text-sm text-muted">Todavía no hiciste ningún check-in. Se completa en Hoy: energía, ánimo, hambre y esfuerzo del entreno, de 1 a 5.</p>
+        ) : (
+          <>
+            <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {CHECKIN_FIELDS.map((f) => (
+                <Stat key={f.key} label={f.label.split(" (")[0]} value={ckAvg(f.key) != null ? fmt(ckAvg(f.key)!, 1) : "—"} unit="/ 5" hint={`Promedio 7 días · 5 = ${f.high}`} />
+              ))}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm tabular-nums">
+                <thead className="text-left text-xs text-muted">
+                  <tr>
+                    <th className="py-2 pr-4 font-normal">Día</th>
+                    {CHECKIN_FIELDS.map((f) => <th key={f.key} className="py-2 pr-4 text-center font-normal">{f.label.split(" (")[0]}</th>)}
+                    <th className="py-2 font-normal">Nota</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {checkins.map((c) => (
+                    <tr key={c.day}>
+                      <td className="py-2 pr-4">{shortDate(c.day)}</td>
+                      {CHECKIN_FIELDS.map((f) => {
+                        const v = c[f.key];
+                        const bad = v != null && f.higherIsBetter != null && (f.higherIsBetter ? v <= 2 : v >= 4);
+                        return <td key={f.key} className={`py-2 pr-4 text-center ${bad ? "text-warn" : ""}`}>{v ?? "—"}{bad && <span aria-hidden> ▲</span>}</td>;
+                      })}
+                      <td className="py-2 text-muted">{c.notes ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-xs text-muted">▲ = valor que conviene mirar (energía o ánimo en 1–2, hambre en 4–5).</p>
+          </>
+        )}
+      </Card>
 
       <Card title="Últimos 14 días">
         <div className="overflow-x-auto">

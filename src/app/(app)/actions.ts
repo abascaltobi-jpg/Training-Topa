@@ -454,3 +454,20 @@ export async function resetDay(fd: FormData) {
   await supabase.from("plan_overrides").delete().eq("day", day);
   CAL.forEach((p) => revalidatePath(p));
 }
+
+// ───────────── Check-in subjetivo del día (1 a 5) ─────────────
+export async function saveCheckin(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(["/", "/cuerpo/recuperacion"], async () => {
+    const scale = (name: string, label: string) => { const v = num(fd, name, label, 1, 5); return v == null ? null : Math.round(v); };
+    const row = {
+      day: date(fd, "day"),
+      rpe: scale("rpe", "Esfuerzo"), hunger: scale("hunger", "Hambre"), mood: scale("mood", "Ánimo"), energy: scale("energy", "Energía"),
+      notes: text(fd, "notes"), updated_at: new Date().toISOString(),
+    };
+    if (row.rpe == null && row.hunger == null && row.mood == null && row.energy == null && !row.notes) {
+      throw new InvalidInput("Marcá al menos uno de los cuatro.");
+    }
+    const supabase = await createClient();
+    return supabase.from("daily_checkins").upsert(row, { onConflict: "user_id,day" });
+  });
+}

@@ -32,6 +32,7 @@ export const CUERPO_TABS = [
   { href: "/cuerpo", label: "Balanza" },
   { href: "/cuerpo/antropometria", label: "ISAK" },
   { href: "/cuerpo/recuperacion", label: "Recuperación" },
+  { href: "/cuerpo/actividad", label: "Actividad" },
   { href: "/cuerpo/fotos", label: "Fotos" },
 ];
 

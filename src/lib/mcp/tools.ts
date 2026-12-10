@@ -82,9 +82,11 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
   }, async () => {
     const today = todayISO();
     const foodDay = foodDayISO();
-    const [plan, gym, rec, nut, { data: w }] = await Promise.all([
+    const [plan, gym, rec, nut, { data: w }, { data: ck }, { data: gToday }] = await Promise.all([
       loadPlan(sb), loadGym(sb), loadRecovery(sb, addDays(today, -40)), nutritionDays(sb, foodDay, foodDay),
       sb.from("weigh_ins").select("measured_on, measured_at, created_at, weight_kg").order("measured_on", { ascending: false }).limit(15),
+      sb.from("daily_checkins").select("day, rpe, hunger, mood, energy, notes").eq("day", today).maybeSingle(),
+      sb.from("garmin_daily").select("steps, steps_goal, kcal_total").eq("day", today).maybeSingle(),
     ]);
     const phase = phaseOn(plan.phases, today);
     const ready = readiness(rec, today);
@@ -115,6 +117,8 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
         : ready ? { veredicto: ready.verdict.title, explicacion: ready.verdict.text, senales: ready.signals.map((s) => `${s.label}: ${s.text}`) } : "Todavía no hay datos de anoche de Garmin.",
       comidas_de_hoy: { dia_de_comida: foodDay, ...(nut.days[foodDay] ?? { comidas: [], total: null }) },
       objetivo_de_hoy: (() => { const t = nut.days[foodDay]?.objetivo; return t ?? null; })(),
+      pasos_y_gasto_de_hoy: gToday ? { pasos: gToday.steps, meta_de_pasos: gToday.steps_goal, gasto_kcal_hasta_ahora: gToday.kcal_total } : null,
+      checkin_de_hoy: ck ? { energia: ck.energy, animo: ck.mood, hambre: ck.hunger, esfuerzo_rpe: ck.rpe, nota: ck.notes, escala: "1 a 5; en hambre, 5 = mucha" } : "Todavía no hizo el check-in de hoy (se puede cargar con registrar_checkin).",
       pesajes_recientes: dailyWeights(w ?? []).reverse().slice(0, 5).map((r) => ({ fecha: r.measured_on, hora: r.measured_at, peso_kg: round(toNum(r.weight_kg)) })),
       proximos_objetivos: plan.goals.filter((g) => !g.done && (!g.due || g.due >= today)).slice(0, 5).map((g) => ({ objetivo: g.title, fecha: g.due, detalle: g.detail })),
     });
@@ -346,6 +350,24 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     }).select("id, measured_on").single();
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     return ok({ guardado: true, id: data.id, fecha: data.measured_on });
+  });
+
+  server.registerTool("registrar_checkin", {
+    title: "Registrar check-in del día",
+    description: "Guarda cómo se siente el usuario, de 1 a 5: energía (5 = a full), ánimo (5 = excelente), hambre (5 = mucha) y esfuerzo percibido del entreno (RPE, 5 = al máximo). Si ya había un check-in ese día, lo reemplaza con los valores que mandes.",
+    inputSchema: {
+      fecha: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy."),
+      energia: z.number().int().min(1).max(5).optional(), animo: z.number().int().min(1).max(5).optional(),
+      hambre: z.number().int().min(1).max(5).optional(), esfuerzo_rpe: z.number().int().min(1).max(5).optional(),
+      nota: z.string().max(500).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  }, async (a) => {
+    if ([a.energia, a.animo, a.hambre, a.esfuerzo_rpe, a.nota].every((v) => v == null)) return fail("Mandá al menos un valor.");
+    const row = { day: a.fecha ?? todayISO(), energy: a.energia ?? null, mood: a.animo ?? null, hunger: a.hambre ?? null, rpe: a.esfuerzo_rpe ?? null, notes: a.nota ?? null, updated_at: new Date().toISOString() };
+    const { error } = await sb.from("daily_checkins").upsert(row, { onConflict: "user_id,day" });
+    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    return ok({ guardado: true, fecha: row.day });
   });
 
   server.registerTool("corregir_comida", {

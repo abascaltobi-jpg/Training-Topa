@@ -97,7 +97,7 @@ export default async function AntropometriaPage(props: PageProps<"/cuerpo/antrop
 
   return (
     <>
-      <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría y recuperación" />
+      <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría, recuperación y actividad" />
       <Tabs items={CUERPO_TABS} active="/cuerpo/antropometria" />
 
       {rows.length > 1 && (

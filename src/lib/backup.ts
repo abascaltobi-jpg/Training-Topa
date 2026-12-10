@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const BACKUP_TABLES = [
   "weigh_ins", "anthropometry", "meals", "nutrition_targets", "nutrition_plan", "activities", "strength_sessions",
   "strength_sets", "garmin_daily", "routines", "routine_exercises", "week_plan", "calendar_events", "plan_overrides", "training_phases", "goals",
-  "exercise_mappings", "progress_photos",
+  "exercise_mappings", "progress_photos", "daily_checkins",
 ] as const;
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 

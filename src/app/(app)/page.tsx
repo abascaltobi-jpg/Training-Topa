@@ -21,6 +21,8 @@ import { EnergyBalance, Steps, WeightMini } from "@/components/TodayCards";
 import { RecoveryLight } from "@/components/RecoveryLight";
 import { Alerts } from "@/components/Alerts";
 import { RefreshAll } from "@/components/RefreshAll";
+import { CheckinForm } from "@/components/CheckinForm";
+import { CHECKIN_COLS, CHECKIN_FIELDS, type Checkin } from "@/lib/checkin";
 
 export default async function Home() {
   const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
@@ -29,11 +31,12 @@ export default async function Home() {
   after(() => syncIfStale(supabase)); // trae actividades nuevas de Strava si pasó más de media hora, sin frenar la pantalla
   const foodDay = foodDayISO(); // hasta las 4 de la mañana, lo que comés cuenta para el día anterior
   const yDay = addDays(foodDay, -1);
-  const [{ data: w }, { data: m }, { data: ym }, { data: gd }, rec] = await Promise.all([
+  const [{ data: w }, { data: m }, { data: ym }, { data: gd }, { data: ck }, rec] = await Promise.all([
     supabase.from("weigh_ins").select("measured_on, measured_at, created_at, weight_kg").order("measured_on", { ascending: true }),
     supabase.from("meals").select("meal_type, kcal, protein_g, carbs_g, fat_g").eq("eaten_on", foodDay),
     supabase.from("meals").select("kcal").eq("eaten_on", yDay),
     supabase.from("garmin_daily").select("day, steps, steps_goal, kcal_total").gte("day", addDays(today, -7)).order("day"),
+    supabase.from("daily_checkins").select(CHECKIN_COLS).eq("day", today).maybeSingle(),
     loadRecovery(supabase, addDays(today, -40)),
   ]);
   const [plan, gym, loadActs, todayEvents, todayOv] = await Promise.all([loadPlan(supabase), loadGym(supabase), loadActivities(supabase), loadEvents(supabase, today, today), loadOverrides(supabase, today, today)]);
@@ -66,6 +69,7 @@ export default async function Home() {
   const stepGoal = [...(gd ?? [])].reverse().find((r) => r.steps_goal)?.steps_goal ?? 8000;
   const yIntake = (ym ?? []).reduce((s, r) => s + (toNum(r.kcal) ?? 0), 0);
   const yBurn = g.get(yDay)?.kcal_total ?? null;
+  const checkin = (ck ?? null) as Checkin | null;
 
   const alerts = buildAlerts({
     today, sessions: gym.sessions, cat: gym.catalog, lastWeighIn: raw.at(-1)?.date ?? null,
@@ -136,13 +140,28 @@ export default async function Home() {
           <EnergyBalance intake={eaten.kcal} burn={g.get(foodDay)?.kcal_total ?? null} partial={foodDay === today}
             yesterday={yIntake > 0 && yBurn != null ? { intake: yIntake, burn: yBurn } : null} />
         </Card>
-        <Card title="Pasos" href="/cuerpo/recuperacion">
+        <Card title="Pasos" href="/cuerpo/actividad">
           <Steps days={stepDays} goal={stepGoal} />
         </Card>
         <Card title="Peso" href="/cuerpo">
           <WeightMini raw={raw} />
         </Card>
       </div>
+
+      <Card title="Check-in de hoy · ¿cómo estás?" href="/cuerpo/recuperacion" hrefLabel="Historial" className="mb-6">
+        {checkin ? (
+          <details>
+            <summary className="cursor-pointer list-none text-sm">
+              <span className="text-good">✓ Hecho:</span>{" "}
+              {CHECKIN_FIELDS.filter((f) => checkin[f.key] != null).map((f) => `${f.label.split(" (")[0].toLowerCase()} ${checkin[f.key]}`).join(" · ")}
+              <span className="ml-2 text-xs text-accent">Editar</span>
+            </summary>
+            <div className="mt-3"><CheckinForm day={today} current={checkin} /></div>
+          </details>
+        ) : (
+          <CheckinForm day={today} current={null} />
+        )}
+      </Card>
     </>
   );
 }

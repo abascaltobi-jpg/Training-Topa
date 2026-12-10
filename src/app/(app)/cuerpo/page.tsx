@@ -59,7 +59,7 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
 
   return (
     <>
-      <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría y recuperación" />
+      <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría, recuperación y actividad" />
       <Tabs items={CUERPO_TABS} active="/cuerpo" />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
