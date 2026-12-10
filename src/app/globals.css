@@ -123,3 +123,6 @@ body {
 /* Aparición suave al filtrar */
 @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .animate-\[fadein_\.2s_ease-out\], .animate-\[fadein_\.25s_ease-out\] { animation: none; } }
+
+/* Barrita de "cargando" al tocar un link */
+@keyframes navbar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }

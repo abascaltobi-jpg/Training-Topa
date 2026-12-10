@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkPending } from "./LinkPending";
 
 /** Pestañas simples (links). `active` es el href de la pestaña actual. */
 export function Tabs({ items, active }: { items: { href: string; label: string }[]; active: string }) {
@@ -8,7 +9,7 @@ export function Tabs({ items, active }: { items: { href: string; label: string }
         <Link key={i.href} href={i.href}
           className={`-mb-px border-b-2 px-3 py-2 text-sm ${i.href === active ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>
           {i.label}
-        </Link>
+        <LinkPending /></Link>
       ))}
     </nav>
   );
@@ -41,7 +42,7 @@ export function RangePicker({ base, current, options }: { base: string; current:
         <Link key={d} href={`${base}?dias=${d}`}
           className={`rounded-md px-2 py-1 ${d === current ? "bg-accent/15 text-accent" : "text-muted hover:bg-foreground/5"}`}>
           {d >= 365 ? "1 año" : `${d} días`}
-        </Link>
+        <LinkPending /></Link>
       ))}
     </div>
   );

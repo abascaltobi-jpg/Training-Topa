@@ -4,6 +4,7 @@
 
 import { Suspense } from "react";
 import Link from "next/link";
+import { LinkPending } from "./LinkPending";
 import { usePathname } from "next/navigation";
 import { NAV_ITEMS } from "@/lib/nav";
 import { Icon } from "./Icon";
@@ -31,7 +32,7 @@ function SidebarView({ pathname }: { pathname: string }) {
       <Link href="/" className="mb-8 flex items-center gap-2 px-3">
         <Logo />
         <span className="text-lg font-semibold tracking-tight">Training Topa</span>
-      </Link>
+      <LinkPending /></Link>
       <nav className="flex flex-col gap-1">
         {NAV_ITEMS.map((item) => {
           const active = isActive(pathname, item.href);
@@ -42,14 +43,14 @@ function SidebarView({ pathname }: { pathname: string }) {
               }`}>
               <Icon name={item.icon} />
               {item.label}
-            </Link>
+            <LinkPending /></Link>
           );
         })}
       </nav>
       <div className="mt-auto px-1">
         <Link href="/ajustes" className={`btn-ghost block w-full text-left ${pathname.startsWith("/ajustes") ? "text-accent" : ""}`}>
           <span aria-hidden className="mr-1.5">⚙</span>Ajustes y respaldo
-        </Link>
+        <LinkPending /></Link>
         <ThemeToggle />
       </div>
       <form action={signOut} className="px-1">
@@ -76,7 +77,7 @@ function BottomNavView({ pathname }: { pathname: string }) {
             className={`flex flex-col items-center gap-1 py-2 text-[9.5px] ${active ? "text-accent" : "text-muted"}`}>
             <Icon name={item.icon} />
             <span className="truncate max-w-full px-1">{item.label}</span>
-          </Link>
+          <LinkPending /></Link>
         );
       })}
     </nav>
@@ -90,9 +91,9 @@ export function MobileTopBar() {
       <Link href="/" className="flex items-center gap-2">
         <Logo size="sm" />
         <span className="font-semibold tracking-tight">Training Topa</span>
-      </Link>
+      <LinkPending /></Link>
       <div className="flex items-center">
-        <Link href="/ajustes" className="btn-ghost" aria-label="Ajustes y respaldo" title="Ajustes y respaldo">⚙</Link>
+        <Link href="/ajustes" className="btn-ghost" aria-label="Ajustes y respaldo" title="Ajustes y respaldo">⚙<LinkPending /></Link>
         <ThemeToggle compact />
         <form action={signOut}>
           <button className="btn-ghost">Salir</button>

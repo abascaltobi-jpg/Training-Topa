@@ -1,4 +1,5 @@
 // Entrenamientos: actividades importadas de Strava, volumen semanal y registro.
+import { after } from "next/server";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format";
@@ -32,7 +33,7 @@ export default async function EntrenamientosPage(props: PageProps<"/entrenamient
   const today = todayISO();
 
   // Sincronización automática: si pasó más de 30 minutos desde la última, trae lo nuevo al entrar.
-  await syncIfStale(supabase);
+  after(() => syncIfStale(supabase)); // en segundo plano: no frena la pantalla
   const { data: conn } = await supabase.from("strava_connections").select("athlete_name, athlete_id, last_sync_at").maybeSingle();
 
   const from = addDays(weekStart(today), -7 * 11); // 12 semanas

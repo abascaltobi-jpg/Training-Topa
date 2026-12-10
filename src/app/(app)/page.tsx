@@ -1,6 +1,7 @@
 // Panel principal: la primera pantalla que ves al entrar.
 // Orden pensado para el celular: avisos → hoy (semáforo + qué toca) → macros → peso → volumen → progresión → proyección.
 import Link from "next/link";
+import { after } from "next/server";
 import { NAV_ITEMS } from "@/lib/nav";
 import { Icon } from "@/components/Icon";
 import { Card, PageHeader, Stat } from "@/components/ui";
@@ -31,7 +32,7 @@ export default async function Home() {
   const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
   const today = todayISO();
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
-  await syncIfStale(supabase); // trae actividades nuevas de Strava si pasó más de media hora
+  after(() => syncIfStale(supabase)); // trae actividades nuevas de Strava si pasó más de media hora, sin frenar la pantalla
   const foodDay = foodDayISO(); // hasta las 4 de la mañana, lo que comés cuenta para el día anterior
   const [{ data: w }, { data: m }, { data: a }, { data: acts }, { data: conn }, rec] = await Promise.all([
     supabase.from("weigh_ins").select("measured_on, measured_at, created_at, weight_kg").order("measured_on", { ascending: true }),
@@ -43,8 +44,9 @@ export default async function Home() {
     loadRecovery(supabase, addDays(today, -40)),
   ]);
   const [plan, gym, loadActs] = await Promise.all([loadPlan(supabase), loadGym(supabase), loadActivities(supabase)]);
+  const nutP = nutritionContext(supabase, today, plan.week);
   const loadNow = loadSeries(loadActs, today).at(-1);
-  const nut = await nutritionContext(supabase, today, plan.week);
+  const nut = await nutP;
   const acwr = acwrZone(loadNow?.acwr ?? null);
 
   // Hoy
