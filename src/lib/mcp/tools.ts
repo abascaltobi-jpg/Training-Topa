@@ -7,6 +7,7 @@ import { z } from "zod";
 import { addDays, foodDayISO, nowTimeAR, todayISO, toNum } from "@/lib/format";
 import { dailyWeights, nutritionContext } from "@/lib/nutrition";
 import { isakDerived } from "@/lib/isak";
+import { effectiveDay, loadEvents, occurrences } from "@/lib/events";
 import { loadGym, exerciseHistory, setsByMuscle, MUSCLE_ES } from "@/lib/gym";
 import {
   PHASE_KINDS, exerciseLabel, loadPlan, nextPhase, phaseOn, phaseWeek, routineFor, scheme, setsText, suggest, weekdayOf,
@@ -89,7 +90,9 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     const ready = readiness(rec, today);
     const adj = kindForToday(phase?.kind ?? "progresion", ready?.verdict.level);
     const kind = adj.kind;
-    const dayPlan = plan.week[weekdayOf(today)];
+    const evToday = occurrences(await loadEvents(sb, today, today), today, today);
+    const eff = effectiveDay(plan.week, evToday, today);
+    const dayPlan = plan.week[weekdayOf(today)] || eff.overridden ? { kind: eff.kind, label: eff.label, routineId: eff.routineId } : null;
     const routine = plan.routines.find((r) => r.id === dayPlan?.routineId);
     return ok({
       hoy: `${DAY_NAMES[weekdayOf(today)]} ${today}`,
@@ -103,6 +106,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
         }) ?? [],
       } : null,
       ya_entreno_hoy: gym.sessions.filter((s) => s.date === today).map((s) => routineFor(s, plan.routines)?.routine.name ?? s.name),
+      eventos_de_hoy: evToday.map((e) => ({ titulo: e.title, tipo: e.kind, hora: e.time, reemplaza_el_plan: e.replacesPlan })),
       dia_de_descanso: dayPlan?.kind === "descanso",
       recuperacion: dayPlan?.kind === "descanso" && ready
         ? { veredicto: "Día de descanso", explicacion: `No toca entrenar. Recuperación: ${ready.verdict.title.toLowerCase()}.`, senales: ready.signals.map((s) => `${s.label}: ${s.text}`) }

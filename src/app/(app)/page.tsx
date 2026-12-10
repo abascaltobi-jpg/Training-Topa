@@ -17,6 +17,7 @@ import { acwrZone, loadActivities, loadSeries } from "@/lib/load";
 import { LEVEL_UI } from "@/components/RecoveryLight";
 import { DAY_KINDS, PHASE_KINDS, daysBetween, exerciseLabel, kindForToday, loadPlan, phaseOn, routineFor, suggest } from "@/lib/plan";
 import { muscleWeeks } from "@/lib/muscleWeek";
+import { effectiveDay, loadEvents, occurrences } from "@/lib/events";
 import { projectWeight } from "@/lib/projection";
 import { buildAlerts, hourAR, progressionSeries } from "@/lib/dashboard";
 import { MacroDay } from "@/components/MacroDay";
@@ -43,14 +44,16 @@ export default async function Home() {
     supabase.from("strava_connections").select("athlete_id").maybeSingle(),
     loadRecovery(supabase, addDays(today, -40)),
   ]);
-  const [plan, gym, loadActs] = await Promise.all([loadPlan(supabase), loadGym(supabase), loadActivities(supabase)]);
+  const [plan, gym, loadActs, todayEvents] = await Promise.all([loadPlan(supabase), loadGym(supabase), loadActivities(supabase), loadEvents(supabase, today, today)]);
   const nutP = nutritionContext(supabase, today, plan.week);
   const loadNow = loadSeries(loadActs, today).at(-1);
   const nut = await nutP;
   const acwr = acwrZone(loadNow?.acwr ?? null);
 
   // Hoy
-  const todayPlan = plan.week[weekday];
+  // Lo que toca hoy: la semana tipo, salvo que un evento del calendario la reemplace
+  const todayEff = effectiveDay(plan.week, occurrences(todayEvents, today, today), today);
+  const todayPlan = plan.week[weekday] || todayEff.overridden ? { weekday, kind: todayEff.kind, routineId: todayEff.routineId, label: todayEff.label } : null;
   const todayRoutine = plan.routines.find((r) => r.id === todayPlan?.routineId);
   const phase = phaseOn(plan.phases, today);
   const doneToday = gym.sessions.filter((s) => s.date === today);
@@ -62,7 +65,7 @@ export default async function Home() {
   const tot = (k: "kcal" | "f" | "c" | "p") => meals.reduce((s, r) => s + (r[k] ?? 0), 0);
   const eaten = { kcal: tot("kcal"), f: tot("f"), c: tot("c"), p: tot("p") };
   const target = nut.forDate(foodDay, plan.week[new Date(`${foodDay}T12:00:00Z`).getUTCDay()]?.label ?? null);
-  const restDay = plan.week[weekday]?.kind === "descanso";
+  const restDay = todayEff.kind === "descanso" && (!!plan.week[weekday] || todayEff.overridden);
 
   // Peso y proyección
   const raw = dailyWeights(w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! }));
@@ -113,7 +116,11 @@ export default async function Home() {
                     {todayRoutine ? <Link href={`/entrenamientos/rutinas/${todayRoutine.id}`} className="hover:text-accent">{todayRoutine.name}</Link> : DAY_KINDS[todayPlan.kind]}
                   </span>
                   {todayPlan.label && <span className="text-sm text-muted">{todayPlan.label}</span>}
+                  {todayEff.overridden && <span className="rounded-full bg-foreground/5 px-2 py-0.5 text-xs text-muted">evento</span>}
                 </p>
+                {todayEff.events.filter((e) => !e.replacesPlan).map((e) => (
+                  <p key={e.id} className="text-sm">+ {e.time ? `${e.time} · ` : ""}{e.title}</p>
+                ))}
                 {phase && <p className="text-xs text-muted">{/^fase/i.test(phase.name) ? "" : "Fase: "}{phase.name} ({PHASE_KINDS[phase.kind].label.toLowerCase()})</p>}
                 {doneToday.length > 0 && (
                   <p className="mt-2 text-sm text-good">

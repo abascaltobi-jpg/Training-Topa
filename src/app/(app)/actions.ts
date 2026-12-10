@@ -351,3 +351,48 @@ export async function setSessionRoutine(_prev: ActionResult, fd: FormData): Prom
     return supabase.from("strength_sessions").update({ routine_id: isId(r) ? r : null }).eq("id", session);
   });
 }
+
+// ───────────── Eventos del calendario (carrera, fútbol, etc.) ─────────────
+const EVENT_KIND_VALUES = ["carrera", "deporte", "gym", "cardio", "descanso", "otro"];
+const CAL = ["/calendario", "/", "/alimentacion"];
+export async function addEvent(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(CAL, async () => {
+    const title = text(fd, "title");
+    if (!title) throw new InvalidInput("Poné un nombre al evento (ej. Fútbol, Carrera 10K).");
+    const kind = String(fd.get("kind") ?? "otro");
+    if (!EVENT_KIND_VALUES.includes(kind)) throw new InvalidInput("Tipo de evento no válido.");
+    const eventDate = date(fd, "event_date");
+    const repeat = fd.get("repeat_weekly") === "on";
+    const untilRaw = String(fd.get("repeat_until") ?? "").trim();
+    if (untilRaw && !/^\d{4}-\d{2}-\d{2}$/.test(untilRaw)) throw new InvalidInput("La fecha de fin no es válida.");
+    if (repeat && untilRaw && untilRaw < eventDate) throw new InvalidInput("La fecha de fin no puede ser antes del primer día.");
+    const routine = String(fd.get("routine_id") ?? "");
+    const row = {
+      event_date: eventDate, title, kind,
+      start_time: time(fd, "start_time"),
+      repeat_weekly: repeat, repeat_until: repeat && untilRaw ? untilRaw : null,
+      replaces_plan: fd.get("replaces_plan") === "on",
+      routine_id: kind === "gym" && isId(routine) ? routine : null,
+      notes: text(fd, "notes"),
+    };
+    const supabase = await createClient();
+    return supabase.from("calendar_events").insert(row);
+  });
+}
+export async function deleteEvent(fd: FormData) {
+  const eid = String(fd.get("id") ?? "");
+  if (!isId(eid)) return;
+  const supabase = await createClient();
+  await supabase.from("calendar_events").delete().eq("id", eid);
+  CAL.forEach((p) => revalidatePath(p));
+}
+/** Saca un solo día de un evento que se repite (ej. "este domingo no hay fútbol"). */
+export async function skipEventDay(fd: FormData) {
+  const eid = String(fd.get("id") ?? ""), day = String(fd.get("date") ?? "");
+  if (!isId(eid) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+  const supabase = await createClient();
+  const { data } = await supabase.from("calendar_events").select("skip_dates").eq("id", eid).maybeSingle();
+  if (!data) return;
+  await supabase.from("calendar_events").update({ skip_dates: [...new Set([...(data.skip_dates ?? []), day])] }).eq("id", eid);
+  CAL.forEach((p) => revalidatePath(p));
+}

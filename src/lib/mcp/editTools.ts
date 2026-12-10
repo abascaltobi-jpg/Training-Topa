@@ -4,6 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { Catalog, type CatalogRow } from "@/lib/gym";
+import { addDays, todayISO } from "@/lib/format";
+import { loadEvents, occurrences } from "@/lib/events";
 
 const PHASES = ["progresion", "fuerte", "descarga", "taper", "mantenimiento"] as const;
 const DAYS = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
@@ -312,5 +314,62 @@ export function registerEditTools(server: McpServer, sb: SupabaseClient) {
     const { data, error } = await sb.from("strength_sessions").update({ routine_id: routineId }).eq("id", sesion_id).select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);
     return data?.length ? ok({ guardado: true }) : fail("No encontré esa sesión.");
+  });
+
+  // ───────────── Eventos del calendario ─────────────
+  server.registerTool("ver_eventos", {
+    title: "Ver eventos del calendario",
+    description: "Eventos puntuales del calendario (carrera, fútbol, días libres, etc.) entre dos fechas, con los que se repiten ya desplegados día por día. Cada uno trae su id.",
+    inputSchema: { desde: isoDate.optional().describe("Por defecto, hoy."), hasta: isoDate.optional().describe("Por defecto, 30 días después de desde.") },
+    annotations: { readOnlyHint: true },
+  }, async ({ desde, hasta }) => {
+    const from = desde ?? todayISO(), to = hasta ?? addDays(from, 30);
+    const occ = occurrences(await loadEvents(sb, from, to), from, to);
+    return ok(occ.map((o) => ({
+      id: o.id, fecha: o.on, hora: o.time, titulo: o.title, tipo: o.kind, reemplaza_el_plan: o.replacesPlan,
+      se_repite_semanal: o.repeatWeekly, hasta: o.repeatUntil, notas: o.notes,
+    })));
+  });
+
+  server.registerTool("agregar_evento", {
+    title: "Agregar evento al calendario",
+    description: "Agrega un evento puntual (ej. una carrera, fútbol, un día libre). Puede repetirse todas las semanas. Si reemplaza el plan, ese día manda el evento en vez de la semana tipo (también cambia el objetivo de comida: descanso → objetivo de descanso). Confirmá con el usuario antes.",
+    inputSchema: {
+      fecha: isoDate, titulo: z.string().min(1).max(120),
+      tipo: z.enum(["carrera", "deporte", "gym", "cardio", "descanso", "otro"]).describe("deporte = fútbol, pádel, etc."),
+      hora: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      reemplaza_el_plan: z.boolean().optional().describe("Por defecto true."),
+      repetir_semanal: z.boolean().optional(), repetir_hasta: isoDate.optional(),
+      rutina: z.string().optional().describe("Solo si tipo=gym: nombre o id de la rutina."),
+      notas: z.string().max(500).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  }, async (a) => {
+    const routine = a.tipo === "gym" && a.rutina ? await findRoutine(sb, a.rutina) : null;
+    if (a.tipo === "gym" && a.rutina && !routine) return fail(`No encontré la rutina "${a.rutina}". Las que hay: ${await routineNames(sb)}.`);
+    const { data, error } = await sb.from("calendar_events").insert({
+      event_date: a.fecha, title: a.titulo, kind: a.tipo, start_time: a.hora ?? null,
+      replaces_plan: a.reemplaza_el_plan ?? true, repeat_weekly: a.repetir_semanal ?? false,
+      repeat_until: a.repetir_semanal ? a.repetir_hasta ?? null : null, routine_id: routine?.id ?? null, notes: a.notas ?? null,
+    }).select("id").single();
+    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    return ok({ guardado: true, id: data.id });
+  });
+
+  server.registerTool("borrar_evento", {
+    title: "Borrar evento del calendario",
+    description: "Borra un evento. Si se repite y mandás 'solo_fecha', saca solo ese día y deja el resto. Confirmá con el usuario antes.",
+    inputSchema: { id: uuid, solo_fecha: isoDate.optional() },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  }, async ({ id, solo_fecha }) => {
+    if (solo_fecha) {
+      const { data } = await sb.from("calendar_events").select("skip_dates").eq("id", id).maybeSingle();
+      if (!data) return fail("No encontré ese evento.");
+      const { error } = await sb.from("calendar_events").update({ skip_dates: [...new Set([...(data.skip_dates ?? []), solo_fecha])] }).eq("id", id);
+      return error ? fail(error.message) : ok({ sacado_ese_dia: solo_fecha });
+    }
+    const { data, error } = await sb.from("calendar_events").delete().eq("id", id).select("id");
+    if (error) return fail(error.message);
+    return data?.length ? ok({ borrado: true }) : fail("No encontré ese evento.");
   });
 }

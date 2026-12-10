@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, toNum } from "./format";
 import { weekdayOf, type PlanDay } from "./plan";
+import { effectiveDay, loadEvents, occurrences, type Occurrence } from "./events";
 
 export type NutritionPlan = { kcalTrain: number; kcalRest: number; protPerKg: number; fatG: number; fatMinPerKg: number };
 export const DEFAULT_PLAN: NutritionPlan = { kcalTrain: 1850, kcalRest: 1650, protPerKg: 1.9, fatG: 55, fatMinPerKg: 0.8 };
@@ -46,8 +47,10 @@ export async function currentWeight(sb: SupabaseClient, today: string): Promise<
   return toNum(a?.[0]?.weight_kg);
 }
 
-/** Entreno si el plan dice gimnasio, cardio u otro; descanso si dice descanso. Sin plan: entreno. */
-export function dayKindN(week: (PlanDay | null)[], date: string): DayKindN {
+/** Entreno si el plan dice gimnasio, cardio u otro; descanso si dice descanso. Sin plan: entreno.
+ *  Un evento del calendario que reemplaza el plan (ej. carrera, o "descanso" puntual) manda ese día. */
+export function dayKindN(week: (PlanDay | null)[], date: string, occ: Occurrence[] = []): DayKindN {
+  if (occ.some((o) => o.on === date && o.replacesPlan)) return effectiveDay(week, occ, date).kind === "descanso" ? "descanso" : "entreno";
   return week[weekdayOf(date)]?.kind === "descanso" ? "descanso" : "entreno";
 }
 
@@ -62,9 +65,11 @@ export function targetFor(np: NutritionPlan, kind: DayKindN, weight: number | nu
 
 /** Lo necesario para calcular el objetivo de cualquier día. */
 export async function nutritionContext(sb: SupabaseClient, today: string, week: (PlanDay | null)[]) {
-  const [np, weight] = await Promise.all([loadNutritionPlan(sb), currentWeight(sb, today)]);
+  const from = addDays(today, -400), to = addDays(today, 60);
+  const [np, weight, events] = await Promise.all([loadNutritionPlan(sb), currentWeight(sb, today), loadEvents(sb, from, to)]);
+  const occ = occurrences(events, from, to);
   return {
     plan: np, weight,
-    forDate: (date: string, label: string | null = null) => targetFor(np, dayKindN(week, date), weight, label),
+    forDate: (date: string, label: string | null = null) => targetFor(np, dayKindN(week, date, occ), weight, label),
   };
 }
