@@ -3,7 +3,6 @@
 // Escala de un solo color (de apagado a verde intenso): nada / poco / medio / mucho.
 // Al pasar el mouse (o tocar) un músculo se ve su nombre y la cantidad de series.
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { fmt } from "@/lib/format";
 import { MUSCLE_ES } from "@/lib/gym";
 
@@ -57,7 +56,7 @@ const BACK: Region[] = [
 const regionValue = (values: Record<string, number>, muscle: string) =>
   (values[muscle] ?? 0) + (muscle === "Glutes" ? values.Abductors ?? 0 : 0);
 
-export function BodyMap({ values, thresholds, caption, exercises = {}, selected, linkBase }: {
+export function BodyMap({ values, thresholds, caption, exercises = {}, selected, onSelect }: {
   /** Series por músculo (nombres en inglés, como en el catálogo). */
   values: Record<string, number>;
   /** Límites [poco→medio, medio→mucho] en series. */
@@ -65,18 +64,14 @@ export function BodyMap({ values, thresholds, caption, exercises = {}, selected,
   caption?: string;
   /** Ejercicios que trabajaron cada músculo, con sus series. */
   exercises?: Record<string, { name: string; sets: number }[]>;
-  /** Modo filtro: el músculo elegido viene de la URL (?musculo=) y tocar otro navega a linkBase?musculo=… */
+  /** Modo filtro: el músculo elegido lo maneja la pantalla (al tocar se llama onSelect). */
   selected?: string | null;
-  linkBase?: string;
+  onSelect?: (m: string | null) => void;
 }) {
-  const router = useRouter();
   const [own, setOwn] = useState<string | null>(null);
-  const filter = linkBase !== undefined;
+  const filter = onSelect !== undefined;
   const sel = filter ? selected ?? null : own;
-  const setSel = (m: string | null) => {
-    if (!filter) return setOwn(m);
-    router.push(m ? `${linkBase}?musculo=${encodeURIComponent(m)}#musculos` : `${linkBase}#musculos`, { scroll: false });
-  };
+  const setSel = (m: string | null) => (filter ? onSelect(m) : setOwn(m));
   // Los abductores se dibujan dentro de los glúteos
   const hit = (m: string) => sel === m || (sel === "Abductors" && m === "Glutes");
   const level = (v: number) => (v <= 0 ? 0 : v < thresholds[0] ? 1 : v < thresholds[1] ? 2 : 3);
@@ -92,7 +87,7 @@ export function BodyMap({ values, thresholds, caption, exercises = {}, selected,
             <path key={i} d={r.d} fill={LEVELS[level(v)].color}
               stroke={hit(r.muscle) ? "var(--foreground)" : "var(--panel)"} strokeWidth={hit(r.muscle) ? 2.4 : 1.2} strokeLinejoin="round"
               opacity={sel && !hit(r.muscle) ? 0.35 : 1}
-              className="cursor-pointer outline-none transition-opacity hover:opacity-80 focus-visible:opacity-80"
+              className="cursor-pointer outline-none transition-[opacity,stroke-width] duration-300 hover:opacity-80 focus-visible:opacity-80"
               role="button" tabIndex={0} aria-pressed={sel === r.muscle} aria-label={MUSCLE_ES[r.muscle] ?? r.muscle}
               onClick={() => setSel(sel === r.muscle ? null : r.muscle)}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(sel === r.muscle ? null : r.muscle); } }}>

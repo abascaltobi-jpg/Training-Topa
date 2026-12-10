@@ -1,13 +1,12 @@
 // Gimnasio: sesiones de fuerza, series por grupo muscular, ejercicios con récords y 1RM estimado.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, fmtDelta, shortDate, todayISO } from "@/lib/format";
-import { MUSCLE_ES, MUSCLE_ORDER, exercisesByMuscle, loadGym, setsByMuscle, summarizeExercises } from "@/lib/gym";
+import { MUSCLE_ORDER, exercisesByMuscle, loadGym, setsByMuscle, summarizeExercises } from "@/lib/gym";
 import { fmtDuration, weekStart } from "@/lib/training";
 import { loadPlan, routineFor } from "@/lib/plan";
 import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
-import { BodyMap } from "@/components/BodyMap";
+import { GymExplorer, type ExerciseRow, type SessionRow } from "@/components/GymExplorer";
 import { TrendChart } from "@/components/TrendChart";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { GarminSync } from "@/components/GarminSync";
@@ -15,8 +14,6 @@ import { garminSyncConfigured, lastGarminData, lastGarminRun } from "@/lib/garmi
 
 
 export const metadata: Metadata = { title: "Gimnasio" };
-
-const exerciseHref = (name: string) => `/entrenamientos/gimnasio/ejercicio?nombre=${encodeURIComponent(name)}`;
 
 export default async function GimnasioPage(props: PageProps<"/entrenamientos/gimnasio">) {
   const sp = await props.searchParams;
@@ -55,28 +52,21 @@ export default async function GimnasioPage(props: PageProps<"/entrenamientos/gim
   const exercises = summarizeExercises(sessions, addDays(today, -28), catalog)
     .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || b.sessions - a.sessions);
 
-  // Filtro por músculo (?musculo=Chest): lo eligen el dibujo o la lista; filtra ejercicios y sesiones.
+  // Datos para el explorador (el filtro por músculo corre en el teléfono, sin recargar)
   const sel = typeof sp.musculo === "string" && MUSCLE_ORDER.includes(sp.musculo) ? sp.musculo : null;
-  const selName = sel ? MUSCLE_ES[sel] ?? sel : null;
-  const works = (name: string) => {
-    if (!sel) return null;
-    const ms = catalog.muscles(name);
-    const i = ms.findIndex((m) => m === sel || (sel === "Glutes" && m === "Abductors"));
-    return i < 0 ? null : i === 0 ? "principal" : "secundario";
-  };
-  const shownExercises = sel ? exercises.filter((e) => works(e.name)).sort((a, b) => (works(a.name) === works(b.name) ? 0 : works(a.name) === "principal" ? -1 : 1)) : exercises;
-  const shownSessions = sel ? sessions.filter((s) => s.sets.some((x) => !x.warmup && works(x.exercise))) : sessions;
-  const selWeeks = sel ? weeks.map((w) => ({
-    date: w,
-    value: setsByMuscle(inWeek(w), catalog).byMuscle[sel] ?? 0,
-  })) : [];
-  const base = "/entrenamientos/gimnasio";
-  const filterNote = sel && (
-    <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-      <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-accent">Filtrado: {selName}</span>
-      <Link href={`${base}#musculos`} scroll={false} className="text-xs text-muted hover:text-accent">✕ ver todos</Link>
-    </p>
-  );
+  const weekMuscles = weeks.map((w) => ({ w, by: setsByMuscle(inWeek(w), catalog).byMuscle }));
+  const weekly = Object.fromEntries(muscles.map((r) => [r.m, weekMuscles.map((x) => ({ date: x.w, value: x.by[r.m] ?? 0 }))]));
+  const exRows: ExerciseRow[] = exercises.map((e) => ({
+    name: e.name, label: catalog.label(e.name), muscles: catalog.muscles(e.name), sessions: e.sessions, lastDate: e.lastDate,
+    best: e.bodyweight ? `${e.bestReps ?? "—"} reps` : e.bestWeight ? `${fmt(e.bestWeight, e.bestWeight % 1 ? 1 : 0)} kg × ${e.bestWeightReps}` : "—",
+    bestE1rm: e.bestE1rm ?? null, recentE1rm: e.recentE1rm ?? null,
+  }));
+  const sessionRows: SessionRow[] = sessions.slice(0, 200).map((s) => ({
+    id: s.id, date: s.date, time: s.time, name: s.name, routine: routineFor(s, plan.routines)?.routine.name ?? null,
+    exercises: [...new Set(s.sets.map((x) => x.exercise))].filter((n) => n !== "Unknown").slice(0, 4).map((n) => catalog.label(n)).join(" · ") || "Ejercicios sin identificar",
+    muscles: [...new Set(s.sets.filter((x) => !x.warmup).flatMap((x) => catalog.muscles(x.exercise)))],
+    sets: s.sets.length, tons: s.volume / 1000, duration: fmtDuration(s.durationS), avgHr: s.avgHr ?? null,
+  }));
 
   if (!sessions.length) {
     return (
@@ -111,140 +101,8 @@ export default async function GimnasioPage(props: PageProps<"/entrenamientos/gim
         </Card>
       </div>
 
-      <div id="musculos" className="scroll-mt-4" />
-      <Card title={sel ? `Músculos trabajados · últimos 7 días · ${selName}` : "Músculos trabajados · últimos 7 días"} className="mb-6">
-        {muscles.length === 0 ? (
-          <p className="text-sm text-muted">Sin series en las últimas 5 semanas.</p>
-        ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
-          <BodyMap values={now.byMuscle} exercises={exercisesByMuscle(last7, catalog)} thresholds={[5, 10]} caption="Series por músculo en los últimos 7 días"
-            selected={sel} linkBase={base} />
-          <div>
-            {sel && (
-              <div className="mb-4 rounded-lg border border-line p-3">
-                <p className="mb-1 text-sm font-medium">{selName}: series por semana · últimas 12 semanas</p>
-                <TrendChart data={selWeeks} unit="series" decimals={1} kind="bar" period="week" height={140} />
-              </div>
-            )}
-            <p className="mb-2 text-xs text-muted">Tocá un músculo para filtrar la pantalla{sel ? "; tocalo de nuevo para ver todos" : ""}.</p>
-            <ul className="space-y-1">
-              {muscles.map((r) => (
-                <li key={r.m} className={`transition-opacity ${sel && sel !== r.m ? "opacity-40 hover:opacity-80" : ""}`}>
-                <Link href={sel === r.m ? `${base}#musculos` : `${base}?musculo=${encodeURIComponent(r.m)}#musculos`} scroll={false}
-                  aria-current={sel === r.m ? "true" : undefined}
-                  className={`-mx-2 grid grid-cols-[7.5rem_1fr_6.5rem] items-center gap-3 rounded-lg px-2 py-1 text-sm hover:bg-foreground/5 ${sel === r.m ? "bg-foreground/5 font-medium ring-1 ring-foreground/30" : ""}`}>
-                  <span>{MUSCLE_ES[r.m]}</span>
-                  <div className="relative h-3 rounded-full bg-foreground/5">
-                    {/* zona de referencia 10–20 series semanales */}
-                    <div className="absolute inset-y-0 rounded-full bg-foreground/5" style={{ left: `${(10 / scale) * 100}%`, width: `${(10 / scale) * 100}%` }} />
-                    <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${(r.now / scale) * 100}%` }} />
-                    <div className="absolute -inset-y-1 w-0.5 bg-foreground/70" style={{ left: `${(r.avg / scale) * 100}%` }} title="Promedio de las 4 semanas anteriores" />
-                  </div>
-                  <span className="text-right tabular-nums">
-                    {fmt(r.now, r.now % 1 ? 1 : 0)} <span className="text-xs text-muted">/ {fmt(r.avg, 1)} prom.</span>
-                  </span>
-                </Link>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
-              <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-4 rounded-full bg-accent" />Últimos 7 días</span>
-              <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-0.5 bg-foreground/70" />Promedio semanal de las 4 semanas anteriores</span>
-              <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-4 rounded-full bg-foreground/10" />Zona habitual para ganar músculo: 10 a 20 series por semana</span>
-            </div>
-            <p className="mt-2 text-xs text-muted">
-              El músculo principal de cada ejercicio cuenta 1 serie y los secundarios, media.
-              {now.unknown > 0 && ` Hay ${now.unknown} series sin identificar que no se cuentan: ponéles nombre en Garmin Connect.`}
-            </p>
-          </div>
-          </div>
-        )}
-      </Card>
-
-      <Card title={sel ? `Ejercicios de ${selName?.toLowerCase()} · récords y 1RM estimado` : "Ejercicios · récords y 1RM estimado"} className="mb-6">
-        {filterNote}
-        {sel && shownExercises.length === 0 && <p className="text-sm text-muted">Ningún ejercicio de las últimas 4 semanas trabaja {selName?.toLowerCase()}.</p>}
-        <div className="overflow-x-auto">
-          <table className="w-full whitespace-nowrap text-sm tabular-nums">
-            <thead className="text-left text-xs text-muted">
-              <tr>
-                <th className="py-2 pr-4 font-normal">Ejercicio</th>
-                <th className="py-2 pr-4 text-right font-normal">Sesiones</th>
-                <th className="py-2 pr-4 text-right font-normal">Última vez</th>
-                <th className="py-2 pr-4 text-right font-normal">Mejor marca</th>
-                <th className="py-2 pr-4 text-right font-normal">1RM estimado (récord)</th>
-                <th className="py-2 text-right font-normal">1RM últimas 4 sem.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shownExercises.map((e) => (
-                <tr key={e.name} className="border-t border-line">
-                  <td className="py-2 pr-4">
-                    <Link href={exerciseHref(e.name)} className="hover:text-accent">{catalog.label(e.name)}</Link>
-                    {works(e.name) && <span className="ml-2 rounded-full bg-foreground/5 px-2 py-0.5 text-xs text-muted">{works(e.name)}</span>}
-                    <div className="text-xs text-muted">{catalog.muscles(e.name).map((m) => MUSCLE_ES[m] ?? m).join(", ") || "—"}</div>
-                  </td>
-                  <td className="py-2 pr-4 text-right">{e.sessions}</td>
-                  <td className="py-2 pr-4 text-right">{shortDate(e.lastDate)}</td>
-                  <td className="py-2 pr-4 text-right">
-                    {e.bodyweight ? `${e.bestReps ?? "—"} reps` : e.bestWeight ? `${fmt(e.bestWeight, e.bestWeight % 1 ? 1 : 0)} kg × ${e.bestWeightReps}` : "—"}
-                  </td>
-                  <td className="py-2 pr-4 text-right">{e.bestE1rm ? `${fmt(e.bestE1rm, 1)} kg` : "—"}</td>
-                  <td className="py-2 text-right">
-                    {e.recentE1rm ? `${fmt(e.recentE1rm, 1)} kg` : <span className="text-muted">—</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-3 text-xs text-muted">
-          1RM estimado: el peso máximo que podrías levantar una vez, calculado con la fórmula de Epley a partir de series de hasta 12 repeticiones. Es una estimación, no una medición.
-          Los récords usan solo sesiones con los nombres revisados por vos: las anteriores a mayo tienen los nombres que adivinó Garmin y solo suman al volumen.
-          Los abdominales se siguen por repeticiones.
-        </p>
-      </Card>
-
-      <Card title={sel ? `Sesiones con ${selName?.toLowerCase()}` : "Sesiones"}>
-        {filterNote}
-        <div className="overflow-x-auto">
-          <table className="w-full whitespace-nowrap text-sm tabular-nums">
-            <thead className="text-left text-xs text-muted">
-              <tr>
-                <th className="py-2 pr-4 font-normal">Fecha</th>
-                <th className="py-2 pr-4 font-normal">Sesión</th>
-                <th className="py-2 pr-4 text-right font-normal">Series</th>
-                <th className="py-2 pr-4 text-right font-normal">Volumen</th>
-                <th className="py-2 pr-4 text-right font-normal">Duración</th>
-                <th className="py-2 text-right font-normal">FC media</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shownSessions.slice(0, 60).map((s) => (
-                <tr key={s.id} className="border-t border-line">
-                  <td className="py-2 pr-4">{shortDate(s.date)} <span className="text-muted">{s.time}</span></td>
-                  <td className="max-w-[18rem] py-2 pr-4">
-                    <div className="flex items-center gap-2">
-                      <Link href={`/entrenamientos/gimnasio/${s.id}`} className="truncate hover:text-accent">{s.name}</Link>
-                      {(() => {
-                        const r = routineFor(s, plan.routines);
-                        return r && <span className="shrink-0 rounded-full bg-foreground/5 px-2 py-0.5 text-xs text-muted">{r.routine.name}</span>;
-                      })()}
-                    </div>
-                    <div className="truncate text-xs text-muted">
-                      {[...new Set(s.sets.map((x) => x.exercise))].filter((n) => n !== "Unknown").slice(0, 4).map((n) => catalog.label(n)).join(" · ") || "Ejercicios sin identificar"}
-                    </div>
-                  </td>
-                  <td className="py-2 pr-4 text-right">{s.sets.length}</td>
-                  <td className="py-2 pr-4 text-right">{fmt(s.volume / 1000, 1)} t</td>
-                  <td className="py-2 pr-4 text-right">{fmtDuration(s.durationS)}</td>
-                  <td className="py-2 text-right">{s.avgHr ? `${s.avgHr} lpm` : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <GymExplorer muscles={muscles} scale={scale} byMuscle={now.byMuscle} exercisesBy={exercisesByMuscle(last7, catalog)}
+        weekly={weekly} exercises={exRows} sessions={sessionRows} unknown={now.unknown} initial={sel} />
     </>
   );
 }
