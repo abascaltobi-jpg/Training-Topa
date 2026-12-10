@@ -9,7 +9,7 @@ import { loadPlan } from "@/lib/plan";
 import { MEAL_TYPES } from "@/lib/types";
 import { MacroDay } from "@/components/MacroDay";
 import { ALIMENTACION_TABS, Tabs } from "@/components/Tabs";
-import { addMeal, deleteMeal } from "../actions";
+import { addMeal, deleteMeal, updateMeal } from "../actions";
 import { ActionForm, DeleteButton, Field } from "@/components/forms";
 import { TrendChart } from "@/components/TrendChart";
 import { averages, energyBalance, proteinAdherence, PROTEIN_OK, totalsByDay } from "@/lib/nutritionStats";
@@ -114,15 +114,25 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
           ) : (
             <ul className="divide-y divide-line">
               {dayMeals.map((m) => (
-                <li key={m.id} className="flex items-start gap-3 py-3">
-                  <span className="w-14 shrink-0 pt-0.5 text-xs tabular-nums text-muted" title="Hora en que la cargaste">{m.time}</span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm"><span className="mr-1.5 text-xs uppercase tracking-wide text-muted">{MEAL_TYPES.find((t) => t.value === m.type)?.label ?? m.type}</span>{m.description}</p>
-                    <p className="mt-0.5 text-xs tabular-nums text-muted">
-                      {m.estimated && <span title="Valores estimados, no medidos">~ </span>}{fmt(m.kcal, 0)} kcal · G {fmt(m.f, 0)} g · C {fmt(m.c, 0)} g · P {fmt(m.p, 0)} g
-                    </p>
+                <li key={m.id} className="flex flex-wrap items-start py-3">
+                  <div className="flex w-full items-start gap-3">
+                    <span className="w-14 shrink-0 pt-0.5 text-xs tabular-nums text-muted" title="Hora en que la cargaste">{m.time}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm"><span className="mr-1.5 text-xs uppercase tracking-wide text-muted">{MEAL_TYPES.find((t) => t.value === m.type)?.label ?? m.type}</span>{m.description}</p>
+                      <p className="mt-0.5 text-xs tabular-nums text-muted">
+                        {m.estimated && <span title="Valores estimados, no medidos">~ </span>}{fmt(m.kcal, 0)} kcal · G {fmt(m.f, 0)} g · C {fmt(m.c, 0)} g · P {fmt(m.p, 0)} g
+                      </p>
+                    </div>
+                    <DeleteButton action={deleteMeal} id={m.id} />
                   </div>
-                  <DeleteButton action={deleteMeal} id={m.id} />
+                  <details className="group basis-full">
+                    <summary className="ml-14 inline-block cursor-pointer list-none text-xs text-accent hover:underline"><span className="group-open:hidden">Editar</span><span className="hidden group-open:inline">Cerrar sin guardar</span></summary>
+                    <div className="mt-2 rounded-lg border border-line p-3 sm:ml-14">
+                      <ActionForm action={updateMeal} submitLabel="Guardar cambios" resetOnSuccess={false}>
+                        <MealFields m={m} />
+                      </ActionForm>
+                    </div>
+                  </details>
                 </li>
               ))}
             </ul>
@@ -132,24 +142,7 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
         <Card title="Agregar comida">
           <ActionForm action={addMeal} submitLabel="Agregar">
             <input type="hidden" name="eaten_on" value={day} />
-            <div className="grid grid-cols-2 gap-3">
-              <label className="col-span-2 block">
-                <span className="mb-1 block text-xs text-muted">Tipo *</span>
-                <select name="meal_type" required className="input" defaultValue="">
-                  <option value="" disabled>Elegí…</option>
-                  {MEAL_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                </select>
-              </label>
-              <Field name="description" label="¿Qué comiste?" type="text" required className="col-span-2" placeholder="ej.: 2 huevos, tostadas, café" />
-              <Field name="kcal" label="Calorías" unit="kcal" />
-              <Field name="fat_g" label="Grasas" unit="g" />
-              <Field name="carbs_g" label="Carbohidratos" unit="g" />
-              <Field name="protein_g" label="Proteínas" unit="g" />
-              <label className="col-span-2 flex items-center gap-2 text-sm text-muted">
-                <input type="checkbox" name="estimated" className="h-4 w-4" />
-                Valores estimados a ojo (se marcan con ~)
-              </label>
-            </div>
+            <MealFields />
           </ActionForm>
         </Card>
       </div>
@@ -215,5 +208,32 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
         <Card title="Proteínas por día · últimos 30 días (g)"><TrendChart data={protSeries} unit="g" kind="bar" decimals={0} height={200} /></Card>
       </div>
     </>
+  );
+}
+
+/** Campos de una comida: vacíos para cargar, o con los datos de una comida para corregirla. */
+function MealFields({ m }: { m?: Meal }) {
+  const v = (n: number | null) => (n == null ? undefined : String(n));
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {m && <input type="hidden" name="id" value={m.id} />}
+      <label className={`block ${m ? "" : "col-span-2"}`}>
+        <span className="mb-1 block text-xs text-muted">Tipo *</span>
+        <select name="meal_type" required className="input" defaultValue={m?.type ?? ""}>
+          <option value="" disabled>Elegí…</option>
+          {MEAL_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+      </label>
+      {m && <Field name="eaten_on" label="Día" type="date" required defaultValue={m.date} />}
+      <Field name="description" label="¿Qué comiste?" type="text" required className="col-span-2" placeholder="ej.: 2 huevos, tostadas, café" defaultValue={m?.description} />
+      <Field name="kcal" label="Calorías" unit="kcal" defaultValue={v(m?.kcal ?? null)} />
+      <Field name="fat_g" label="Grasas" unit="g" defaultValue={v(m?.f ?? null)} />
+      <Field name="carbs_g" label="Carbohidratos" unit="g" defaultValue={v(m?.c ?? null)} />
+      <Field name="protein_g" label="Proteínas" unit="g" defaultValue={v(m?.p ?? null)} />
+      <label className="col-span-2 flex items-center gap-2 text-sm text-muted">
+        <input type="checkbox" name="estimated" className="h-4 w-4" defaultChecked={m?.estimated} />
+        Valores estimados a ojo (se marcan con ~)
+      </label>
+    </div>
   );
 }

@@ -99,24 +99,39 @@ export async function addAnthropometry(_prev: ActionResult, fd: FormData): Promi
 }
 
 // ───────────── Comidas ─────────────
+function mealRow(fd: FormData) {
+  const mealType = String(fd.get("meal_type") ?? "");
+  if (!MEAL_TYPES.some((m) => m.value === mealType)) throw new InvalidInput("Elegí el tipo de comida.");
+  const description = text(fd, "description");
+  if (!description) throw new InvalidInput("Falta completar: qué comiste.");
+  return {
+    eaten_on: date(fd, "eaten_on"),
+    meal_type: mealType,
+    description,
+    kcal: num(fd, "kcal", "Calorías", 0, 10000),
+    protein_g: num(fd, "protein_g", "Proteínas", 0, 1000),
+    carbs_g: num(fd, "carbs_g", "Carbohidratos", 0, 2000),
+    fat_g: num(fd, "fat_g", "Grasas", 0, 1000),
+    estimated: fd.get("estimated") === "on",
+  };
+}
+
 export async function addMeal(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   return run(["/alimentacion", "/"], async () => {
-    const mealType = String(fd.get("meal_type") ?? "");
-    if (!MEAL_TYPES.some((m) => m.value === mealType)) throw new InvalidInput("Elegí el tipo de comida.");
-    const description = text(fd, "description");
-    if (!description) throw new InvalidInput("Falta completar: qué comiste.");
-    const row = {
-      eaten_on: date(fd, "eaten_on"),
-      meal_type: mealType,
-      description,
-      kcal: num(fd, "kcal", "Calorías", 0, 10000),
-      protein_g: num(fd, "protein_g", "Proteínas", 0, 1000),
-      carbs_g: num(fd, "carbs_g", "Carbohidratos", 0, 2000),
-      fat_g: num(fd, "fat_g", "Grasas", 0, 1000),
-      estimated: fd.get("estimated") === "on",
-    };
+    const row = mealRow(fd);
     const supabase = await createClient();
     return supabase.from("meals").insert(row);
+  });
+}
+
+/** Corregir una comida ya cargada (cualquier día; también se puede mover de fecha). */
+export async function updateMeal(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(["/alimentacion", "/", "/progreso", "/informe/nutricionista"], async () => {
+    const id = String(fd.get("id") ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InvalidInput("No encontré esa comida.");
+    const row = mealRow(fd);
+    const supabase = await createClient();
+    return supabase.from("meals").update(row).eq("id", id);
   });
 }
 
