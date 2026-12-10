@@ -10,6 +10,9 @@ import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
 import { BodyMap } from "@/components/BodyMap";
 import { TrendChart } from "@/components/TrendChart";
 import { Card, PageHeader, Stat } from "@/components/ui";
+import { GarminSync } from "@/components/GarminSync";
+import { garminSyncConfigured, lastGarminData, lastGarminRun } from "@/lib/garminSync";
+
 
 export const metadata: Metadata = { title: "Gimnasio" };
 
@@ -17,6 +20,8 @@ const exerciseHref = (name: string) => `/entrenamientos/gimnasio/ejercicio?nombr
 
 export default async function GimnasioPage() {
   const supabase = await createClient();
+  const [gLast, gRun] = await Promise.all([lastGarminData(supabase), lastGarminRun()]);
+  const garmin = <div className="mb-4"><GarminSync lastData={gLast} run={gRun} configured={garminSyncConfigured()} /></div>;
   const today = todayISO();
   const [{ sessions, catalog }, plan] = await Promise.all([loadGym(supabase), loadPlan(supabase)]);
 
@@ -53,6 +58,7 @@ export default async function GimnasioPage() {
       <>
         <PageHeader title="Entrenamientos" subtitle="Registro, volumen, rendimiento y progreso" />
         <Tabs items={ENTRENAMIENTOS_TABS} active="/entrenamientos/gimnasio" />
+        {garmin}
         <Card><p className="text-sm text-muted">Todavía no hay sesiones de fuerza. Se cargan solas desde Garmin dos veces por día.</p></Card>
       </>
     );
@@ -62,6 +68,7 @@ export default async function GimnasioPage() {
     <>
       <PageHeader title="Entrenamientos" subtitle="Registro, volumen, rendimiento y progreso" />
       <Tabs items={ENTRENAMIENTOS_TABS} active="/entrenamientos/gimnasio" />
+      {garmin}
 
       <h2 className="mb-3 text-sm font-medium text-muted">Esta semana (desde el lunes {shortDate(thisMonday)})</h2>
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">

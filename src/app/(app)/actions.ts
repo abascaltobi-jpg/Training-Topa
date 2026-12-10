@@ -159,6 +159,16 @@ export async function syncStrava(): Promise<ActionResult> {
   return { ok: true, message: r.imported === 0 ? "Ya estaba todo al día." : `Listo: ${r.imported} actividades actualizadas.` };
 }
 
+// ───────────── Garmin (a pedido, vía GitHub Actions) ─────────────
+export async function syncGarmin(_prev?: unknown): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims) return { error: "Tenés que iniciar sesión." };
+  const { dispatchGarmin } = await import("@/lib/garminSync");
+  const r = await dispatchGarmin();
+  return r.error ? { error: r.error } : { ok: true, message: r.message };
+}
+
 export async function disconnectStrava() {
   const { disconnect } = await import("@/lib/strava");
   const supabase = await createClient();

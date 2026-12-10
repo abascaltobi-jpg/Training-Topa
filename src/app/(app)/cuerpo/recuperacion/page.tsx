@@ -7,6 +7,9 @@ import { HRV_STATUS, avgOf, loadRecovery, readiness, type Day, type Level } from
 import { TrendChart } from "@/components/TrendChart";
 import { CUERPO_TABS, RangePicker, Tabs } from "@/components/Tabs";
 import { Card, PageHeader, Stat } from "@/components/ui";
+import { GarminSync } from "@/components/GarminSync";
+import { garminSyncConfigured, lastGarminData, lastGarminRun } from "@/lib/garminSync";
+
 
 export const metadata: Metadata = { title: "Recuperación" };
 const RANGES = [30, 90, 365];
@@ -46,10 +49,12 @@ export default async function RecuperacionPage(props: PageProps<"/cuerpo/recuper
   };
   const band: [number, number] | undefined = last?.hrvLow && last?.hrvHigh ? [last.hrvLow, last.hrvHigh] : undefined;
 
+  const [gLast, gRun] = await Promise.all([lastGarminData(supabase), lastGarminRun()]);
   const header = (
     <>
       <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría y recuperación" />
       <Tabs items={CUERPO_TABS} active="/cuerpo/recuperacion" />
+      <div className="mb-4"><GarminSync lastData={gLast} run={gRun} configured={garminSyncConfigured()} /></div>
     </>
   );
 
