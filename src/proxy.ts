@@ -12,6 +12,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url, 308);
   }
 
+  // El conector de Claude se protege solo (con su propio permiso), no con la sesión del navegador
+  const path = request.nextUrl.pathname;
+  if (path.startsWith("/api/mcp") || path.startsWith("/.well-known/")) return NextResponse.next();
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -30,10 +34,13 @@ export async function proxy(request: NextRequest) {
   const isLogin = request.nextUrl.pathname.startsWith("/login");
 
   if (!loggedIn && !isLogin) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    const login = new URL("/login", request.url);
+    if (path !== "/") login.searchParams.set("next", path + request.nextUrl.search);
+    return NextResponse.redirect(login);
   }
   if (loggedIn && isLogin) {
-    return NextResponse.redirect(new URL("/", request.url));
+    const next = request.nextUrl.searchParams.get("next");
+    return NextResponse.redirect(new URL(next?.startsWith("/") && !next.startsWith("//") ? next : "/", request.url));
   }
   return response;
 }

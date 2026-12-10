@@ -1,0 +1,317 @@
+// Herramientas que Claude (el "entrenador") puede usar a través del conector.
+// Cada herramienta corre con TU sesión de Supabase (la que autorizaste en Claude),
+// así que las reglas RLS de la base siguen protegiendo todo: solo ve y toca lo tuyo.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { addDays, todayISO, toNum } from "@/lib/format";
+import { loadGym, exerciseHistory, setsByMuscle, MUSCLE_ES } from "@/lib/gym";
+import {
+  PHASE_KINDS, exerciseLabel, loadPlan, nextPhase, phaseOn, phaseWeek, routineFor, scheme, setsText, suggest, weekdayOf,
+} from "@/lib/plan";
+import { HRV_STATUS, loadRecovery, readiness } from "@/lib/recovery";
+import { fmtPace, sportLabel, weekStart } from "@/lib/training";
+import { MEAL_TYPES } from "@/lib/types";
+
+const DAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const MEAL_VALUES = MEAL_TYPES.map((m) => m.value) as [string, ...string[]];
+
+/** Respuesta de una herramienta: el contenido va como JSON legible. */
+function ok(data: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 1) }] };
+}
+function fail(msg: string) {
+  return { content: [{ type: "text" as const, text: msg }], isError: true };
+}
+const round = (n: number | null | undefined, d = 1) => (n == null ? null : Math.round(n * 10 ** d) / 10 ** d);
+const hours = (s: number | null) => (s == null ? null : round(s / 3600, 2));
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Formato AAAA-MM-DD");
+
+async function nutritionDays(sb: SupabaseClient, from: string, to: string) {
+  const [{ data: meals }, { data: targets }] = await Promise.all([
+    sb.from("meals").select("id, eaten_on, meal_type, description, kcal, protein_g, carbs_g, fat_g, notes")
+      .gte("eaten_on", from).lte("eaten_on", to).order("eaten_on").order("created_at"),
+    sb.from("nutrition_targets").select("weekday, day_label, kcal, protein_g, carbs_g, fat_g"),
+  ]);
+  const days: Record<string, { comidas: unknown[]; total: Record<string, number>; objetivo: unknown }> = {};
+  for (const m of meals ?? []) {
+    const d = (days[m.eaten_on] ??= { comidas: [], total: { kcal: 0, proteinas_g: 0, carbos_g: 0, grasas_g: 0 }, objetivo: null });
+    d.comidas.push({
+      id: m.id, tipo: m.meal_type, descripcion: m.description, kcal: toNum(m.kcal), proteinas_g: toNum(m.protein_g),
+      carbos_g: toNum(m.carbs_g), grasas_g: toNum(m.fat_g), notas: m.notes,
+    });
+    d.total.kcal += toNum(m.kcal) ?? 0; d.total.proteinas_g += toNum(m.protein_g) ?? 0;
+    d.total.carbos_g += toNum(m.carbs_g) ?? 0; d.total.grasas_g += toNum(m.fat_g) ?? 0;
+  }
+  for (const [date, d] of Object.entries(days)) {
+    const t = (targets ?? []).find((x) => x.weekday === weekdayOf(date));
+    d.objetivo = t ? { dia: t.day_label, kcal: toNum(t.kcal), proteinas_g: toNum(t.protein_g), carbos_g: toNum(t.carbs_g), grasas_g: toNum(t.fat_g) } : null;
+    for (const k of Object.keys(d.total)) d.total[k] = Math.round(d.total[k]);
+  }
+  return { days, targets: targets ?? [] };
+}
+
+export function registerTools(server: McpServer, sb: SupabaseClient) {
+  // ───────────── Lectura ─────────────
+  server.registerTool("resumen_de_hoy", {
+    title: "Resumen de hoy",
+    description: "Lo más importante del día: fase del plan, qué entrenamiento toca (con pesos sugeridos), cómo viene la recuperación (sueño, HRV, FC en reposo), lo comido hoy contra el objetivo, el peso reciente y los próximos objetivos. Usalo al empezar una charla.",
+    annotations: { readOnlyHint: true },
+  }, async () => {
+    const today = todayISO();
+    const [plan, gym, rec, nut, { data: w }] = await Promise.all([
+      loadPlan(sb), loadGym(sb), loadRecovery(sb, addDays(today, -40)), nutritionDays(sb, today, today),
+      sb.from("weigh_ins").select("measured_on, weight_kg, body_fat_pct").order("measured_on", { ascending: false }).limit(5),
+    ]);
+    const phase = phaseOn(plan.phases, today);
+    const kind = phase?.kind ?? "progresion";
+    const dayPlan = plan.week[weekdayOf(today)];
+    const routine = plan.routines.find((r) => r.id === dayPlan?.routineId);
+    const ready = readiness(rec, today);
+    return ok({
+      hoy: `${DAY_NAMES[weekdayOf(today)]} ${today}`,
+      fase: phase ? { nombre: phase.name, tipo: PHASE_KINDS[phase.kind].label, semana: phaseWeek(phase, today), hasta: phase.end, objetivo: phase.goal } : null,
+      proxima_fase: nextPhase(plan.phases, today)?.name ?? null,
+      plan_de_hoy: dayPlan ? {
+        tipo: dayPlan.kind, detalle: dayPlan.label, rutina: routine?.name ?? null,
+        ejercicios: routine?.exercises.map((e) => {
+          const s = suggest(e, gym.sessions, gym.catalog, kind, today);
+          return { ejercicio: exerciseLabel(e, gym.catalog), plan: scheme(e), ultima_vez: s.last ? `${s.last.date}: ${s.last.text}` : null, te_toca: s.target, por_que: s.why };
+        }) ?? [],
+      } : null,
+      ya_entreno_hoy: gym.sessions.filter((s) => s.date === today).map((s) => routineFor(s, plan.routines)?.routine.name ?? s.name),
+      recuperacion: ready ? { veredicto: ready.verdict.title, explicacion: ready.verdict.text, senales: ready.signals.map((s) => `${s.label}: ${s.text}`) } : "Todavía no hay datos de anoche de Garmin.",
+      comidas_de_hoy: nut.days[today] ?? { comidas: [], total: null },
+      pesajes_recientes: (w ?? []).map((r) => ({ fecha: r.measured_on, peso_kg: toNum(r.weight_kg), grasa_pct: toNum(r.body_fat_pct) })),
+      proximos_objetivos: plan.goals.filter((g) => !g.done && (!g.due || g.due >= today)).slice(0, 5).map((g) => ({ objetivo: g.title, fecha: g.due, detalle: g.detail })),
+    });
+  });
+
+  server.registerTool("ver_comidas", {
+    title: "Ver comidas",
+    description: "Comidas registradas entre dos fechas (inclusive), con totales por día y el objetivo de calorías y macros de ese día de la semana. Cada comida trae su id (sirve para corregirla o borrarla).",
+    inputSchema: { desde: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hace 6 días."), hasta: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy.") },
+    annotations: { readOnlyHint: true },
+  }, async ({ desde, hasta }) => {
+    const to = hasta ?? todayISO();
+    const { days, targets } = await nutritionDays(sb, desde ?? addDays(to, -6), to);
+    return ok({ dias: days, objetivos_por_dia_de_semana: targets });
+  });
+
+  server.registerTool("ver_cuerpo", {
+    title: "Ver peso y composición corporal",
+    description: "Pesajes (balanza Omron: peso, % grasa, % músculo, grasa visceral) y estudios de antropometría (ISAK: pliegues, perímetros, masas).",
+    inputSchema: { dias: z.number().int().min(1).max(730).optional().describe("Cuántos días hacia atrás. Por defecto 90.") },
+    annotations: { readOnlyHint: true },
+  }, async ({ dias }) => {
+    const from = addDays(todayISO(), -(dias ?? 90));
+    const [{ data: w }, { data: a }] = await Promise.all([
+      sb.from("weigh_ins").select("id, measured_on, weight_kg, body_fat_pct, muscle_pct, visceral_fat, notes").gte("measured_on", from).order("measured_on"),
+      sb.from("anthropometry").select("*").order("measured_on", { ascending: false }).limit(6),
+    ]);
+    return ok({
+      pesajes: (w ?? []).map((r) => ({ id: r.id, fecha: r.measured_on, peso_kg: toNum(r.weight_kg), grasa_pct: toNum(r.body_fat_pct), musculo_pct: toNum(r.muscle_pct), grasa_visceral: toNum(r.visceral_fat), notas: r.notes })),
+      antropometria: (a ?? []).map(({ user_id: _u, created_at: _c, ...r }) => r),
+    });
+  });
+
+  server.registerTool("ver_entrenamientos", {
+    title: "Ver entrenamientos",
+    description: "Actividades de Strava (carrera, bici, gimnasio, etc.) con distancia, tiempo, ritmo, frecuencia cardíaca y esfuerzo relativo, y totales por semana (lunes a domingo).",
+    inputSchema: { dias: z.number().int().min(1).max(365).optional().describe("Cuántos días hacia atrás. Por defecto 28.") },
+    annotations: { readOnlyHint: true },
+  }, async ({ dias }) => {
+    const from = addDays(todayISO(), -(dias ?? 28));
+    const { data } = await sb.from("activities")
+      .select("id, name, sport_type, workout_type, start_date_local, distance_m, moving_time_s, elevation_gain_m, average_speed_mps, average_heartrate, max_heartrate, suffer_score")
+      .gte("start_date_local", from).order("start_date_local");
+    const acts = (data ?? []).map((a) => ({
+      fecha: String(a.start_date_local).slice(0, 16).replace("T", " "), nombre: a.name, deporte: sportLabel(a.sport_type),
+      km: round((toNum(a.distance_m) ?? 0) / 1000, 2), minutos: round((a.moving_time_s ?? 0) / 60, 0),
+      ritmo_min_km: /Run/.test(a.sport_type ?? "") ? fmtPace(toNum(a.average_speed_mps)) : null,
+      desnivel_m: toNum(a.elevation_gain_m), fc_media: toNum(a.average_heartrate), fc_max: toNum(a.max_heartrate),
+      esfuerzo_relativo: toNum(a.suffer_score), tipo: a.workout_type === 1 ? "competencia" : a.workout_type === 2 ? "fondo largo" : null,
+    }));
+    const weeks: Record<string, { sesiones: number; km_carrera: number; horas: number }> = {};
+    for (const a of data ?? []) {
+      const w = (weeks[weekStart(String(a.start_date_local).slice(0, 10))] ??= { sesiones: 0, km_carrera: 0, horas: 0 });
+      w.sesiones++; w.horas += (a.moving_time_s ?? 0) / 3600;
+      if (/Run/.test(a.sport_type ?? "")) w.km_carrera += (toNum(a.distance_m) ?? 0) / 1000;
+    }
+    for (const w of Object.values(weeks)) { w.km_carrera = round(w.km_carrera)!; w.horas = round(w.horas)!; }
+    return ok({ semanas: weeks, actividades: acts });
+  });
+
+  server.registerTool("ver_gimnasio", {
+    title: "Ver sesiones de gimnasio",
+    description: "Sesiones de fuerza con la rutina que fue, cada ejercicio con sus series (kg × repeticiones) y las series por grupo muscular del período.",
+    inputSchema: { dias: z.number().int().min(1).max(365).optional().describe("Cuántos días hacia atrás. Por defecto 14.") },
+    annotations: { readOnlyHint: true },
+  }, async ({ dias }) => {
+    const from = addDays(todayISO(), -(dias ?? 14));
+    const [{ sessions, catalog }, plan] = await Promise.all([loadGym(sb), loadPlan(sb)]);
+    const list = sessions.filter((s) => s.date >= from).sort((a, b) => a.date.localeCompare(b.date));
+    const muscles = setsByMuscle(list, catalog).byMuscle;
+    return ok({
+      series_por_musculo: Object.fromEntries(Object.entries(muscles).map(([m, n]) => [MUSCLE_ES[m] ?? m, round(n)])),
+      sesiones: list.map((s) => {
+        const groups = new Map<string, typeof s.sets>();
+        for (const x of s.sets) groups.set(x.exercise, [...(groups.get(x.exercise) ?? []), x]);
+        return {
+          fecha: `${s.date} ${s.time}`, rutina: routineFor(s, plan.routines)?.routine.name ?? null, duracion_min: s.durationS ? Math.round(s.durationS / 60) : null,
+          fc_media: s.avgHr, volumen_kg: Math.round(s.volume), nombres_revisados: s.reviewed,
+          ejercicios: [...groups].map(([n, sets]) => ({ ejercicio: catalog.label(n), series: setsText(sets) })),
+        };
+      }),
+    });
+  });
+
+  server.registerTool("ver_progreso_ejercicio", {
+    title: "Ver progreso de un ejercicio",
+    description: "Historial completo de un ejercicio, sesión por sesión: series, peso máximo, 1RM estimado y volumen. Aceptá el nombre en castellano o en inglés (ej. 'Press de banca' o 'Bench Press').",
+    inputSchema: { ejercicio: z.string().min(2) },
+    annotations: { readOnlyHint: true },
+  }, async ({ ejercicio }) => {
+    const { sessions, catalog } = await loadGym(sb);
+    const q = ejercicio.toLowerCase();
+    const opts = catalog.options();
+    const hit = opts.find((o) => o.value.toLowerCase() === q || o.label.toLowerCase() === q)
+      ?? opts.find((o) => o.value.toLowerCase().includes(q) || o.label.toLowerCase().includes(q));
+    if (!hit) return fail(`No encontré "${ejercicio}". Algunos nombres válidos: ${opts.slice(0, 40).map((o) => o.label).join(", ")}…`);
+    const h = exerciseHistory(sessions, hit.value);
+    return ok({
+      ejercicio: hit.label, nombre_original: hit.value,
+      historial: h.map((x) => ({ fecha: x.date, series: setsText(x.sets), peso_max_kg: x.topWeight || null, reps_con_peso_max: x.topReps, rm_estimado_kg: round(x.e1rm), volumen_kg: Math.round(x.volume) })),
+    });
+  });
+
+  server.registerTool("ver_recuperacion", {
+    title: "Ver recuperación",
+    description: "Datos diarios de Garmin: horas y puntaje de sueño (con fases), HRV de la noche y su rango normal, FC en reposo, Body Battery, estrés y pasos. Incluye el veredicto de hoy.",
+    inputSchema: { dias: z.number().int().min(1).max(365).optional().describe("Cuántos días hacia atrás. Por defecto 14.") },
+    annotations: { readOnlyHint: true },
+  }, async ({ dias }) => {
+    const today = todayISO();
+    const rec = await loadRecovery(sb, addDays(today, -Math.max(dias ?? 14, 31)));
+    const ready = readiness(rec, today);
+    return ok({
+      hoy: ready ? { veredicto: ready.verdict.title, senales: ready.signals.map((s) => `${s.label}: ${s.text}`) } : null,
+      dias: rec.filter((d) => d.date >= addDays(today, -(dias ?? 14))).map((d) => ({
+        fecha: d.date, sueno_h: hours(d.sleepS), profundo_h: hours(d.deepS), rem_h: hours(d.remS), puntaje_sueno: d.sleepScore,
+        hrv: d.hrv, hrv_prom_semana: d.hrvWeek, hrv_rango: d.hrvLow && d.hrvHigh ? `${d.hrvLow}-${d.hrvHigh}` : null,
+        estado_hrv: d.hrvStatus ? HRV_STATUS[d.hrvStatus] ?? d.hrvStatus : null, fc_reposo: d.rhr,
+        body_battery_max: d.bbHigh, body_battery_min: d.bbLow, estres: d.stress, pasos: d.steps,
+      })),
+    });
+  });
+
+  server.registerTool("ver_plan", {
+    title: "Ver plan de entrenamiento",
+    description: "Fases del plan (periodización), semana tipo, rutinas con sus ejercicios (series × repeticiones, peso de referencia) y lo que toca la próxima vez en cada ejercicio, y los objetivos con fecha.",
+    annotations: { readOnlyHint: true },
+  }, async () => {
+    const today = todayISO();
+    const [plan, gym] = await Promise.all([loadPlan(sb), loadGym(sb)]);
+    const kind = phaseOn(plan.phases, today)?.kind ?? "progresion";
+    return ok({
+      fase_actual: phaseOn(plan.phases, today)?.name ?? null,
+      fases: plan.phases.map((p) => ({ nombre: p.name, tipo: PHASE_KINDS[p.kind].label, desde: p.start, hasta: p.end, objetivo: p.goal })),
+      semana_tipo: [1, 2, 3, 4, 5, 6, 0].map((wd) => {
+        const d = plan.week[wd];
+        return { dia: DAY_NAMES[wd], tipo: d?.kind ?? "sin definir", rutina: plan.routines.find((r) => r.id === d?.routineId)?.name ?? null, detalle: d?.label ?? null };
+      }),
+      rutinas: plan.routines.map((r) => ({
+        rutina: r.name, notas: r.notes,
+        ejercicios: r.exercises.map((e) => {
+          const s = suggest(e, gym.sessions, gym.catalog, kind, today);
+          return { ejercicio: exerciseLabel(e, gym.catalog), plan: scheme(e), peso_ref_kg: e.target, notas: e.notes, ultima_vez: s.last ? `${s.last.date}: ${s.last.text}` : null, te_toca: s.target };
+        }),
+      })),
+      objetivos: plan.goals.map((g) => ({ objetivo: g.title, fecha: g.due, detalle: g.detail, cumplido: g.done })),
+    });
+  });
+
+  // ───────────── Carga ─────────────
+  server.registerTool("cargar_comida", {
+    title: "Cargar comida",
+    description: "Registra una comida. Si el usuario no da calorías ni macros, estimalos vos a partir de lo que comió (y aclaráselo). Antes de cargar, mostrale el resumen.",
+    inputSchema: {
+      tipo: z.enum(MEAL_VALUES).describe("desayuno, colacion, almuerzo, pre_entreno, post_entreno, merienda o cena"),
+      descripcion: z.string().min(1).max(500),
+      fecha: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy (hora de Argentina)."),
+      kcal: z.number().min(0).max(10000).optional(),
+      proteinas_g: z.number().min(0).max(1000).optional(),
+      carbos_g: z.number().min(0).max(2000).optional(),
+      grasas_g: z.number().min(0).max(1000).optional(),
+      notas: z.string().max(500).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  }, async (a) => {
+    const { data, error } = await sb.from("meals").insert({
+      eaten_on: a.fecha ?? todayISO(), meal_type: a.tipo, description: a.descripcion, kcal: a.kcal ?? null,
+      protein_g: a.proteinas_g ?? null, carbs_g: a.carbos_g ?? null, fat_g: a.grasas_g ?? null, notes: a.notas ?? null,
+    }).select("id, eaten_on").single();
+    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    return ok({ guardado: true, id: data.id, fecha: data.eaten_on });
+  });
+
+  server.registerTool("cargar_pesaje", {
+    title: "Cargar pesaje",
+    description: "Registra un pesaje de la balanza (peso y, si los tiene, % grasa, % músculo y grasa visceral).",
+    inputSchema: {
+      peso_kg: z.number().min(20).max(300),
+      fecha: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy."),
+      grasa_pct: z.number().min(2).max(70).optional(),
+      musculo_pct: z.number().min(5).max(70).optional(),
+      grasa_visceral: z.number().min(1).max(30).optional(),
+      notas: z.string().max(500).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  }, async (a) => {
+    const { data, error } = await sb.from("weigh_ins").insert({
+      measured_on: a.fecha ?? todayISO(), weight_kg: a.peso_kg, body_fat_pct: a.grasa_pct ?? null,
+      muscle_pct: a.musculo_pct ?? null, visceral_fat: a.grasa_visceral ?? null, notes: a.notas ?? null,
+    }).select("id, measured_on").single();
+    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    return ok({ guardado: true, id: data.id, fecha: data.measured_on });
+  });
+
+  server.registerTool("corregir_comida", {
+    title: "Corregir comida",
+    description: "Cambia datos de una comida ya cargada (usá el id que devuelve ver_comidas). Solo se cambian los campos que mandes.",
+    inputSchema: {
+      id: z.string().uuid(),
+      tipo: z.enum(MEAL_VALUES).optional(), descripcion: z.string().min(1).max(500).optional(), fecha: isoDate.optional(),
+      kcal: z.number().min(0).max(10000).optional(), proteinas_g: z.number().min(0).max(1000).optional(),
+      carbos_g: z.number().min(0).max(2000).optional(), grasas_g: z.number().min(0).max(1000).optional(), notas: z.string().max(500).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  }, async (a) => {
+    const row: Record<string, unknown> = {};
+    if (a.tipo) row.meal_type = a.tipo;
+    if (a.descripcion) row.description = a.descripcion;
+    if (a.fecha) row.eaten_on = a.fecha;
+    if (a.kcal != null) row.kcal = a.kcal;
+    if (a.proteinas_g != null) row.protein_g = a.proteinas_g;
+    if (a.carbos_g != null) row.carbs_g = a.carbos_g;
+    if (a.grasas_g != null) row.fat_g = a.grasas_g;
+    if (a.notas != null) row.notes = a.notas;
+    if (!Object.keys(row).length) return fail("No mandaste nada para cambiar.");
+    const { data, error } = await sb.from("meals").update(row).eq("id", a.id).select("id");
+    if (error) return fail(`No se pudo guardar: ${error.message}`);
+    if (!data?.length) return fail("No encontré esa comida.");
+    return ok({ corregido: true });
+  });
+
+  server.registerTool("borrar_registro", {
+    title: "Borrar comida o pesaje",
+    description: "Borra una comida o un pesaje cargado por error. Confirmalo con el usuario antes.",
+    inputSchema: { tipo: z.enum(["comida", "pesaje"]), id: z.string().uuid() },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  }, async ({ tipo, id }) => {
+    const { data, error } = await sb.from(tipo === "comida" ? "meals" : "weigh_ins").delete().eq("id", id).select("id");
+    if (error) return fail(`No se pudo borrar: ${error.message}`);
+    if (!data?.length) return fail("No encontré ese registro.");
+    return ok({ borrado: true });
+  });
+}

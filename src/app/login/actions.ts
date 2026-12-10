@@ -10,7 +10,9 @@ export async function signIn(_prev: string | null, formData: FormData): Promise<
     password: String(formData.get("password") ?? ""),
   });
   if (error) return "Mail o contraseña incorrectos.";
-  redirect("/");
+  // Volver a la página que querías abrir (solo direcciones internas de la app)
+  const next = String(formData.get("next") ?? "");
+  redirect(next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/");
 }
 
 export async function signOut() {

@@ -2,10 +2,11 @@
 import { useActionState } from "react";
 import { signIn } from "./actions";
 
-export function LoginForm() {
+export function LoginForm({ next = "" }: { next?: string }) {
   const [error, action, pending] = useActionState(signIn, null);
   return (
     <form action={action} className="space-y-4">
+      <input type="hidden" name="next" value={next} />
       <label className="block">
         <span className="mb-1 block text-sm text-muted">Mail</span>
         <input name="email" type="email" required autoComplete="email" className="input" />

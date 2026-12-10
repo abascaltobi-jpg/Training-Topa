@@ -12,3 +12,13 @@ App web para seguir entrenamientos, alimentación y evolución física.
 5. ✅ Rutinas, calendario y objetivos (fases, sugerencia de peso, plan contra lo hecho)
 6. Análisis de alto rendimiento (ACWR, fatiga/forma, informes)
 7. Usuario y contraseña, seguridad y uso desde el celular
+
+## Conectar con Claude (entrenador)
+
+La app tiene un conector (protocolo MCP) en `https://training-topa.vercel.app/api/mcp`.
+Claude pide permiso con el login de Supabase (OAuth 2.1): la primera vez abre la pantalla
+`/oauth/consent`, entrás con tu cuenta y tocás "Permitir". Después Claude puede leer tus datos
+y cargar o corregir comidas y pesajes, siempre con tus permisos (RLS).
+
+Para agregarlo: en Claude, Configuración → Conectores → Agregar conector personalizado,
+y pegar la dirección de arriba.
