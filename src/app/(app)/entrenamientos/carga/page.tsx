@@ -70,6 +70,7 @@ export default async function CargaPage(props: PageProps<"/entrenamientos/carga"
               <AcwrChart days={days} />
               <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
                 <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-4 rounded-sm bg-st-ok/20" />0,8–1,3 punto justo</span>
+                <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-4 rounded-sm bg-st-low/25" />1,3–1,5 subida fuerte</span>
                 <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-4 rounded-sm bg-st-high/20" />más de 1,5: riesgo</span>
               </p>
             </Card>

@@ -25,6 +25,7 @@ export function AcwrChart({ days }: { days: LoadDay[] }) {
         <ComposedChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--line)" vertical={false} />
           <ReferenceArea y1={0.8} y2={1.3} fill="var(--st-ok)" fillOpacity={0.1} stroke="none" />
+          <ReferenceArea y1={1.3} y2={1.5} fill="var(--st-low)" fillOpacity={0.12} stroke="none" />
           <ReferenceArea y1={1.5} y2={top} fill="var(--st-high)" fillOpacity={0.08} stroke="none" />
           <ReferenceLine y={1} stroke="var(--muted)" strokeDasharray="2 4" />
           <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={dmy} {...axis} axisLine={{ stroke: "var(--line)" }} minTickGap={28} />
