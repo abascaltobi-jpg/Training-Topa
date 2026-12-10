@@ -4,26 +4,13 @@
 import { useState } from "react";
 import { Area, CartesianGrid, ComposedChart, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 
-type Raw = { date: string; value: number };
-const DAY = 86400e3;
-const ts = (iso: string) => Date.parse(`${iso}T12:00:00Z`);
-const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+import { avgAt, DAY, iso, withAvg, type Raw } from "@/lib/weightAvg";
+
 const nf = (n: number, d = 1) => n.toLocaleString("es-AR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const dmy = (t: number) => new Date(t).toLocaleDateString("es-AR", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "");
 const RANGES = [{ d: 30, l: "30 d" }, { d: 90, l: "90 d" }, { d: 180, l: "180 d" }, { d: 0, l: "Todo" }];
 
-/** Media de los pesajes de los 7 días calendario hasta cada fecha (mínimo 2 pesajes en la ventana). */
-function withAvg(raw: Raw[]) {
-  return raw.map((r) => {
-    const from = iso(ts(r.date) - 6 * DAY);
-    const win = raw.filter((x) => x.date >= from && x.date <= r.date);
-    return { ...r, t: ts(r.date), avg: win.length >= 2 ? win.reduce((s, x) => s + x.value, 0) / win.length : null };
-  });
-}
-/** Última media disponible en o antes de una fecha. */
-const avgAt = (rows: ReturnType<typeof withAvg>, d: string) => [...rows].reverse().find((r) => r.date <= d && r.avg != null)?.avg ?? null;
-
-function Chip({ d, days, big, goalDown }: { d: number | null; days: number; big?: boolean; goalDown: boolean }) {
+export function Chip({ d, days, big, goalDown }: { d: number | null; days: number; big?: boolean; goalDown: boolean }) {
   const size = big ? "px-2.5 py-1 text-sm" : "px-2 py-0.5 text-xs";
   if (d == null) return <span className={`rounded-full bg-foreground/5 ${size} text-muted`}>{days} d: sin datos</span>;
   const flat = Math.abs(d) < 0.05;

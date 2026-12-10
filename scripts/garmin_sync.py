@@ -119,15 +119,16 @@ def parse_daily(day: str, sleep: dict | None, hrv: dict | None, stats: dict | No
         "body_battery_drained": _int(st.get("bodyBatteryDrainedValue")),
         "stress_avg": _int(st.get("averageStressLevel")) if (st.get("averageStressLevel") or -1) >= 0 else None,
         "steps": _int(st.get("totalSteps")),
+        "steps_goal": _int(st.get("dailyStepGoal")),
         # Gasto del día: total = metabolismo basal + actividad (en el día en curso, es lo que va hasta ahora)
         "kcal_total": _int(st.get("totalKilocalories")),
         "kcal_active": _int(st.get("activeKilocalories")),
         "kcal_bmr": _int(st.get("bmrKilocalories")),
     }
-    if all(v is None for k, v in row.items() if k not in ("day", "hrv_status", "kcal_total", "kcal_active", "kcal_bmr")):
+    if all(v is None for k, v in row.items() if k not in ("day", "hrv_status", "kcal_total", "kcal_active", "kcal_bmr", "steps_goal")):
         return None  # ese día no hay datos (reloj sin usar)
     row["raw"] = {"sleep": s, "hrv": h, "stats": {k: st.get(k) for k in (
-        "restingHeartRate", "averageStressLevel", "totalSteps", "bodyBatteryHighestValue", "bodyBatteryLowestValue",
+        "restingHeartRate", "averageStressLevel", "totalSteps", "dailyStepGoal", "bodyBatteryHighestValue", "bodyBatteryLowestValue",
         "bodyBatteryChargedValue", "bodyBatteryDrainedValue", "totalKilocalories", "activeKilocalories", "bmrKilocalories")}}
     return row
 

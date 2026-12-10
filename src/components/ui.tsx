@@ -1,5 +1,6 @@
 // Piezas visuales reutilizables: encabezado de página, tarjetas y estados vacíos.
 import type { ReactNode } from "react";
+import Link from "next/link";
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle: ReactNode; action?: ReactNode }) {
   return (
@@ -13,10 +14,17 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   );
 }
 
-export function Card({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
+export function Card({ title, children, className = "", href, hrefLabel = "Ver detalle" }: {
+  title?: string; children: ReactNode; className?: string; href?: string; hrefLabel?: string;
+}) {
   return (
     <section className={`rounded-xl border border-line bg-panel p-5 ${className}`}>
-      {title && <h2 className="mb-3 text-sm font-medium text-muted">{title}</h2>}
+      {title && (
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 className="text-sm font-medium text-muted">{title}</h2>
+          {href && <Link href={href} className="shrink-0 text-xs text-accent hover:underline print:hidden">{hrefLabel} →</Link>}
+        </div>
+      )}
       {children}
     </section>
   );

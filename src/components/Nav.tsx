@@ -69,12 +69,12 @@ function BottomNavLive() {
 }
 function BottomNavView({ pathname }: { pathname: string }) {
   return (
-    <nav className="print:hidden fixed inset-x-0 bottom-0 z-10 grid grid-cols-7 border-t border-line bg-panel/95 backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]">
-      {NAV_ITEMS.map((item) => {
+    <nav className="print:hidden fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-line bg-panel/95 backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]">
+      {NAV_ITEMS.filter((i) => i.mobile !== false).map((item) => {
         const active = isActive(pathname, item.href);
         return (
           <Link key={item.href} href={item.href}
-            className={`flex flex-col items-center gap-1 py-2 text-[9.5px] ${active ? "text-accent" : "text-muted"}`}>
+            className={`flex flex-col items-center gap-1 py-2 text-[11px] ${active ? "text-accent" : "text-muted"}`}>
             <Icon name={item.icon} />
             <span className="truncate max-w-full px-1">{item.label}</span>
           <LinkPending /></Link>
