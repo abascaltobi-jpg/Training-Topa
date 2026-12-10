@@ -1,4 +1,5 @@
 // Panel principal: la primera pantalla que ves al entrar.
+// Orden pensado para el celular: avisos → hoy (semáforo + qué toca) → macros → peso → volumen → progresión → proyección.
 import Link from "next/link";
 import { NAV_ITEMS } from "@/lib/nav";
 import { Icon } from "@/components/Icon";
@@ -6,15 +7,21 @@ import { Card, PageHeader, Stat } from "@/components/ui";
 import { Today } from "@/components/Today";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, shortDate, todayISO, toNum } from "@/lib/format";
-import { movingAverage } from "@/lib/stats";
+import { syncIfStale } from "@/lib/strava";
+import { fmtDuration, isRun, weekStart } from "@/lib/training";
+import { loadRecovery, readiness } from "@/lib/recovery";
+import { loadGym } from "@/lib/gym";
+import { DAY_KINDS, PHASE_KINDS, daysBetween, exerciseLabel, kindForToday, loadPlan, phaseOn, routineFor, suggest } from "@/lib/plan";
+import { muscleWeeks } from "@/lib/muscleWeek";
+import { projectWeight } from "@/lib/projection";
+import { buildAlerts, hourAR, progressionSeries } from "@/lib/dashboard";
 import { MacroDay } from "@/components/MacroDay";
 import { WeightTrend } from "@/components/WeightTrend";
 import { MuscleVolume } from "@/components/MuscleVolume";
-import { syncIfStale } from "@/lib/strava";
-import { fmtDuration, isRun, weekStart } from "@/lib/training";
-import { HRV_STATUS, loadRecovery, readiness } from "@/lib/recovery";
-import { loadGym, setsByMuscle } from "@/lib/gym";
-import { DAY_KINDS, PHASE_KINDS, daysBetween, exerciseLabel, loadPlan, phaseOn, routineFor, suggest } from "@/lib/plan";
+import { RecoveryLight } from "@/components/RecoveryLight";
+import { ExerciseProgress } from "@/components/ExerciseProgress";
+import { WeightProjection } from "@/components/WeightProjection";
+import { Alerts } from "@/components/Alerts";
 
 export default async function Home() {
   const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
@@ -22,9 +29,8 @@ export default async function Home() {
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
   await syncIfStale(supabase); // trae actividades nuevas de Strava si pasó más de media hora
   const [{ data: w }, { data: m }, { data: a }, { data: t }, { data: acts }, { data: conn }, rec] = await Promise.all([
-    supabase.from("weigh_ins").select("measured_on, weight_kg").gte("measured_on", addDays(today, -75))
-      .order("measured_on", { ascending: true }),
-    supabase.from("meals").select("kcal, protein_g, carbs_g, fat_g").eq("eaten_on", today),
+    supabase.from("weigh_ins").select("measured_on, weight_kg, body_fat_pct").order("measured_on", { ascending: true }),
+    supabase.from("meals").select("meal_type, kcal, protein_g, carbs_g, fat_g").eq("eaten_on", today),
     supabase.from("anthropometry").select("measured_on, sum_6_skinfolds")
       .order("measured_on", { ascending: false }).limit(1),
     supabase.from("nutrition_targets").select("day_label, kcal, protein_g, carbs_g, fat_g").eq("weekday", weekday).maybeSingle(),
@@ -33,77 +39,116 @@ export default async function Home() {
     loadRecovery(supabase, addDays(today, -40)),
   ]);
   const [plan, gym] = await Promise.all([loadPlan(supabase), loadGym(supabase)]);
+
+  // Hoy
   const todayPlan = plan.week[weekday];
   const todayRoutine = plan.routines.find((r) => r.id === todayPlan?.routineId);
   const phase = phaseOn(plan.phases, today);
   const doneToday = gym.sessions.filter((s) => s.date === today);
-  const nextGoals = plan.goals.filter((g) => !g.done && g.due && g.due >= today).slice(0, 3);
   const ready = readiness(rec, today);
-  const lastRec = rec.at(-1);
+  const adj = kindForToday(phase?.kind ?? "progresion", ready?.verdict.level);
+
+  // Comida
+  const meals = (m ?? []).map((r) => ({ type: r.meal_type as string, kcal: toNum(r.kcal), f: toNum(r.fat_g), c: toNum(r.carbs_g), p: toNum(r.protein_g) }));
+  const tot = (k: "kcal" | "f" | "c" | "p") => meals.reduce((s, r) => s + (r[k] ?? 0), 0);
+  const eaten = { kcal: tot("kcal"), f: tot("f"), c: tot("c"), p: tot("p") };
+  const target = t ? { kcal: toNum(t.kcal), f: toNum(t.fat_g), c: toNum(t.carbs_g), p: toNum(t.protein_g) } : null;
+
+  // Peso y proyección
+  const raw = (w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! }));
+  const fatPct = toNum([...(w ?? [])].reverse().find((r) => r.body_fat_pct != null)?.body_fat_pct);
+  const trip = plan.goals.find((g) => !g.done && g.due && g.due > today && /b[uú]zios/i.test(g.title))
+    ?? plan.goals.find((g) => !g.done && g.due && g.due > today);
+  const proj = trip ? projectWeight(raw, today, trip.due!, fatPct) : null;
+
+  // Gimnasio
+  const weeks = muscleWeeks(gym.sessions, gym.catalog, weekStart(today), 4);
+  const series = progressionSeries(gym.sessions, gym.catalog);
+  const firstToday = todayRoutine?.exercises.map((e) => e.exercise).find((n) => n && series.some((s) => s.name === n)) ?? undefined;
+
+  const alerts = buildAlerts({
+    today, sessions: gym.sessions, cat: gym.catalog, lastWeighIn: raw.at(-1)?.date ?? null,
+    protein: eaten.p, proteinTarget: target?.p ?? null, lastNight: rec.at(-1), hour: hourAR(),
+  });
+
+  const nextGoals = plan.goals.filter((g) => !g.done && g.due && g.due >= today).slice(0, 3);
   const weekSec = (acts ?? []).reduce((s, r) => s + (r.moving_time_s ?? 0), 0);
   const weekRunKm = (acts ?? []).filter((r) => isRun(r.sport_type)).reduce((s, r) => s + (toNum(r.distance_m) ?? 0), 0) / 1000;
-  const weights = movingAverage((w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! })));
-  const tot = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") => (m ?? []).reduce((s, r) => s + (toNum(r[k]) ?? 0), 0);
-  const eaten = { kcal: tot("kcal"), f: tot("fat_g"), c: tot("carbs_g"), p: tot("protein_g") };
-  const target = t ? { kcal: toNum(t.kcal), f: toNum(t.fat_g), c: toNum(t.carbs_g), p: toNum(t.protein_g) } : null;
-  const week = weekStart(today);
-  const { byMuscle } = setsByMuscle(gym.sessions.filter((s) => s.date >= week && s.date <= today), gym.catalog);
   const study = a?.[0];
 
   return (
     <>
       <PageHeader title="Panel" subtitle={<Today />} />
+      <Alerts alerts={alerts} />
 
-      {/* Orden pensado para el celular: hoy → macros → peso → volumen por músculo. */}
       <div className="mb-3 grid gap-3 lg:grid-cols-2">
-        <Card title="Hoy te toca">
-          {!todayPlan ? (
-            <p className="text-sm text-muted">No hay nada planificado para hoy. Armá tu semana tipo en <Link href="/calendario" className="text-accent hover:underline">Calendario</Link>.</p>
-          ) : (
-            <>
-              <p className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-lg font-medium">
-                  {todayRoutine ? <Link href={`/entrenamientos/rutinas/${todayRoutine.id}`} className="hover:text-accent">{todayRoutine.name}</Link> : DAY_KINDS[todayPlan.kind]}
-                </span>
-                {todayPlan.label && <span className="text-sm text-muted">{todayPlan.label}</span>}
-              </p>
-              {phase && <p className="text-xs text-muted">{/^fase/i.test(phase.name) ? "" : "Fase: "}{phase.name} ({PHASE_KINDS[phase.kind].label.toLowerCase()})</p>}
-              {doneToday.length > 0 && (
-                <p className="mt-2 text-sm text-accent">
-                  ✓ Ya entrenaste hoy: {doneToday.map((s) => routineFor(s, plan.routines)?.routine.name ?? s.name).join(", ")}
+        <Card title="Hoy">
+          <RecoveryLight ready={ready} />
+          <div className="mt-4">
+            {!todayPlan ? (
+              <p className="text-sm text-muted">No hay nada planificado para hoy. Armá tu semana tipo en <Link href="/calendario" className="text-accent hover:underline">Calendario</Link>.</p>
+            ) : (
+              <>
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-xs uppercase tracking-wide text-muted">Te toca</span>
+                  <span className="text-lg font-medium">
+                    {todayRoutine ? <Link href={`/entrenamientos/rutinas/${todayRoutine.id}`} className="hover:text-accent">{todayRoutine.name}</Link> : DAY_KINDS[todayPlan.kind]}
+                  </span>
+                  {todayPlan.label && <span className="text-sm text-muted">{todayPlan.label}</span>}
                 </p>
-              )}
-              {ready && ready.verdict.level !== "ok" && todayPlan.kind !== "descanso" && (
-                <p className="mt-2 text-sm text-muted">
-                  <span className={ready.verdict.level === "bad" ? "text-bad" : "text-warn"}>{ready.verdict.level === "bad" ? "■" : "▲"} {ready.verdict.title}.</span>{" "}
-                  Mirá tu <Link href="/cuerpo/recuperacion" className="text-accent hover:underline">recuperación</Link> antes de ir a fondo.
-                </p>
-              )}
-              {todayRoutine && todayRoutine.exercises.length > 0 && doneToday.length === 0 && (
-                <ul className="mt-3 space-y-1 text-sm">
-                  {todayRoutine.exercises.map((e) => (
-                    <li key={e.id} className="flex justify-between gap-3">
-                      <span className="truncate">{exerciseLabel(e, gym.catalog)}</span>
-                      <span className="shrink-0 tabular-nums text-accent">{suggest(e, gym.sessions, gym.catalog, phase?.kind ?? "progresion", today).target}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
+                {phase && <p className="text-xs text-muted">{/^fase/i.test(phase.name) ? "" : "Fase: "}{phase.name} ({PHASE_KINDS[phase.kind].label.toLowerCase()})</p>}
+                {doneToday.length > 0 && (
+                  <p className="mt-2 text-sm text-good">
+                    ✓ Ya entrenaste hoy: {doneToday.map((s) => routineFor(s, plan.routines)?.routine.name ?? s.name).join(", ")}
+                  </p>
+                )}
+                {adj.note && todayPlan.kind === "gym" && doneToday.length === 0 && (
+                  <p className="mt-2 text-sm text-warn"><span aria-hidden>▼ </span>{adj.note}</p>
+                )}
+                {todayRoutine && todayRoutine.exercises.length > 0 && doneToday.length === 0 && (
+                  <ul className="mt-3 space-y-1 text-sm">
+                    {todayRoutine.exercises.map((e) => (
+                      <li key={e.id} className="flex justify-between gap-3">
+                        <span className="truncate">{exerciseLabel(e, gym.catalog)}</span>
+                        <span className="shrink-0 tabular-nums text-accent">{suggest(e, gym.sessions, gym.catalog, adj.kind, today).target}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
         </Card>
         <Card title="Macros de hoy">
-          <MacroDay eaten={eaten} target={target} label={t?.day_label} />
+          <MacroDay eaten={eaten} target={target} meals={meals} label={t?.day_label} />
           <Link href="/alimentacion" className="mt-3 inline-block text-xs text-accent hover:underline">Ver comidas del día</Link>
         </Card>
       </div>
 
-      <div className="mb-6 grid gap-3 lg:grid-cols-2">
+      <div className="mb-3 grid gap-3 lg:grid-cols-2">
         <Card title="Tendencia de peso">
-          <WeightTrend rows={weights.filter((r) => r.date >= addDays(today, -45))} goalDown />
+          <WeightTrend raw={raw} goalDown />
         </Card>
-        <Card title={`Series por músculo · semana del ${shortDate(week)}`}>
-          <MuscleVolume byMuscle={byMuscle} />
+        <Card title="Series por músculo">
+          <MuscleVolume weeks={weeks} />
+        </Card>
+      </div>
+
+      <div className="mb-6 grid gap-3 lg:grid-cols-2">
+        <Card title="Progresión por ejercicio">
+          <ExerciseProgress series={series} initial={firstToday} />
+        </Card>
+        <Card title={trip ? `Proyección a ${trip.title} (${shortDate(trip.due!)})` : "Proyección"}>
+          {!trip ? (
+            <p className="text-sm text-muted">Cargá un objetivo con fecha (por ejemplo, el viaje a Búzios) en <Link href="/objetivos" className="text-accent hover:underline">Objetivos</Link>.</p>
+          ) : proj ? (
+            <WeightProjection p={proj} today={today} target={trip.due!} targetLabel={`el ${shortDate(trip.due!)}`} raw={raw} />
+          ) : (
+            <p className="text-sm text-muted">
+              Faltan {daysBetween(today, trip.due!)} días. Para proyectar necesito al menos 4 pesajes que cubran 10 días o más
+              (de las últimas 4 semanas). Hoy hay {raw.filter((r) => r.date >= addDays(today, -28)).length}.
+            </p>
+          )}
         </Card>
       </div>
 
@@ -113,14 +158,14 @@ export default async function Home() {
         <Stat label="Entrenamiento esta semana" value={conn ? fmtDuration(weekSec) : "—"}
           hint={conn ? `${fmt(weekRunKm)} km de carrera · ${(acts ?? []).length} sesiones` : "Conectá Strava en Entrenamientos"} />
         <Link href="/cuerpo/recuperacion" className="rounded-xl transition-colors hover:bg-foreground/[0.02]">
-          <Stat label="HRV anoche" value={lastRec?.hrv != null ? String(lastRec.hrv) : "—"} unit="ms"
-            hint={ready ? `${ready.verdict.title} · ver recuperación` : lastRec?.hrvStatus ? `Estado: ${HRV_STATUS[lastRec.hrvStatus] ?? lastRec.hrvStatus}` : "Se sincroniza desde Garmin"} />
+          <Stat label="HRV anoche" value={rec.at(-1)?.hrv != null ? String(rec.at(-1)!.hrv) : "—"} unit="ms"
+            hint={ready ? `${ready.verdict.title} · ver recuperación` : "Se sincroniza desde Garmin"} />
         </Link>
         <Stat label="ACWR" value="—" hint="Se calcula en la etapa 6" />
       </div>
 
       <div className="mb-6">
-        <Card title="Próximo objetivo">
+        <Card title="Próximos objetivos">
           {nextGoals.length === 0 ? (
             <p className="text-sm text-muted">No tenés objetivos con fecha por delante. Cargalos en <Link href="/objetivos" className="text-accent hover:underline">Objetivos</Link>.</p>
           ) : (

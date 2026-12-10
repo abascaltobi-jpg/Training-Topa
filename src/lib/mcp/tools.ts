@@ -8,6 +8,7 @@ import { addDays, todayISO, toNum } from "@/lib/format";
 import { loadGym, exerciseHistory, setsByMuscle, MUSCLE_ES } from "@/lib/gym";
 import {
   PHASE_KINDS, exerciseLabel, loadPlan, nextPhase, phaseOn, phaseWeek, routineFor, scheme, setsText, suggest, weekdayOf,
+  kindForToday,
 } from "@/lib/plan";
 import { HRV_STATUS, loadRecovery, readiness } from "@/lib/recovery";
 import { fmtPace, sportLabel, weekStart } from "@/lib/training";
@@ -64,16 +65,17 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
       sb.from("weigh_ins").select("measured_on, weight_kg, body_fat_pct").order("measured_on", { ascending: false }).limit(5),
     ]);
     const phase = phaseOn(plan.phases, today);
-    const kind = phase?.kind ?? "progresion";
+    const ready = readiness(rec, today);
+    const adj = kindForToday(phase?.kind ?? "progresion", ready?.verdict.level);
+    const kind = adj.kind;
     const dayPlan = plan.week[weekdayOf(today)];
     const routine = plan.routines.find((r) => r.id === dayPlan?.routineId);
-    const ready = readiness(rec, today);
     return ok({
       hoy: `${DAY_NAMES[weekdayOf(today)]} ${today}`,
       fase: phase ? { nombre: phase.name, tipo: PHASE_KINDS[phase.kind].label, semana: phaseWeek(phase, today), hasta: phase.end, objetivo: phase.goal } : null,
       proxima_fase: nextPhase(plan.phases, today)?.name ?? null,
       plan_de_hoy: dayPlan ? {
-        tipo: dayPlan.kind, detalle: dayPlan.label, rutina: routine?.name ?? null,
+        tipo: dayPlan.kind, detalle: dayPlan.label, rutina: routine?.name ?? null, ajuste_por_recuperacion: adj.note,
         ejercicios: routine?.exercises.map((e) => {
           const s = suggest(e, gym.sessions, gym.catalog, kind, today);
           return { ejercicio: exerciseLabel(e, gym.catalog), plan: scheme(e), ultima_vez: s.last ? `${s.last.date}: ${s.last.text}` : null, te_toca: s.target, por_que: s.why };

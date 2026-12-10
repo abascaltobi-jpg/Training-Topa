@@ -83,8 +83,8 @@ export function readiness(days: Day[], today: string) {
   const bad = signals.filter((s) => s.level === "bad").length;
   const warn = signals.filter((s) => s.level === "warn").length;
   const verdict: { level: Level; title: string; text: string } =
-    bad >= 2 ? { level: "bad", title: "Priorizá recuperar", text: "Varias señales en rojo: hoy conviene una sesión suave (técnica, movilidad, cardio tranquilo) o descanso." }
-      : bad === 1 || warn >= 2 ? { level: "warn", title: "Entrená, pero con ojo", text: "Hay alguna señal floja: hacé la sesión planeada sin buscar récords y escuchá al cuerpo." }
-        : { level: "ok", title: "Listo para entrenar", text: "Las señales están bien: buen día para la sesión fuerte o para apretar en las series." };
+    bad >= 2 ? { level: "bad", title: "Descansá", text: "Varias señales en rojo: hoy conviene una sesión suave (técnica, movilidad, cardio tranquilo) o descanso." }
+      : bad === 1 || warn >= 2 ? { level: "warn", title: "Entrená con ojo", text: "Hay alguna señal floja: hacé la sesión planeada sin buscar récords y escuchá al cuerpo." }
+        : { level: "ok", title: "Entrená", text: "Las señales están bien: buen día para la sesión fuerte o para apretar en las series." };
   return { day: d, signals, verdict };
 }

@@ -18,6 +18,7 @@ export const CUERPO_TABS = [
   { href: "/cuerpo", label: "Pesajes" },
   { href: "/cuerpo/antropometria", label: "Antropometría" },
   { href: "/cuerpo/recuperacion", label: "Recuperación" },
+  { href: "/cuerpo/fotos", label: "Fotos" },
 ];
 
 export const ENTRENAMIENTOS_TABS = [

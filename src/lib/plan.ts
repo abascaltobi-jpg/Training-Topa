@@ -288,3 +288,21 @@ export function phasesInRange(phases: Phase[], from: string, days: number) {
   const to = addDays(from, days - 1);
   return phases.filter((p) => p.start <= to && p.end >= from);
 }
+
+// ───────────────────────── Recuperación → intensidad del día ─────────────────────────
+
+/** De más suave a más exigente. El semáforo de recuperación baja la sugerencia por esta escalera. */
+const LADDER: PhaseKind[] = ["descarga", "taper", "mantenimiento", "progresion", "fuerte"];
+
+/** Si la recuperación está en amarillo baja un escalón; en rojo, dos. */
+export function kindForToday(kind: PhaseKind, level: "ok" | "warn" | "bad" | null | undefined) {
+  const steps = level === "bad" ? 2 : level === "warn" ? 1 : 0;
+  const i = LADDER.indexOf(kind);
+  const adjusted = steps ? LADDER[Math.max(0, i - steps)] : kind;
+  return {
+    kind: adjusted,
+    note: adjusted !== kind
+      ? `Por la recuperación, hoy la sugerencia baja de ${PHASE_KINDS[kind].label.toLowerCase()} a ${PHASE_KINDS[adjusted].label.toLowerCase()}.`
+      : null,
+  };
+}

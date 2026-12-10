@@ -80,7 +80,8 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
           )}
         </div>
         <MacroDay eaten={{ kcal: sum(dayMeals, "kcal"), f: sum(dayMeals, "f"), c: sum(dayMeals, "c"), p: protein }}
-          target={hasTarget && target ? { kcal: target.kcal, f: target.f, c: target.c, p: target.p } : null} />
+          target={hasTarget && target ? { kcal: target.kcal, f: target.f, c: target.c, p: target.p } : null}
+          meals={dayMeals.map((m) => ({ type: m.type, kcal: m.kcal, f: m.f, c: m.c, p: m.p }))} />
         {weight && (
           <p className="mt-4 border-t border-line pt-3 text-xs tabular-nums text-muted">
             Por kg de peso ({fmt(weight)} kg): carbohidratos {fmt(sum(dayMeals, "c") / weight)} g/kg · proteínas {fmt(protein / weight)} g/kg
