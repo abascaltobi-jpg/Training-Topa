@@ -53,7 +53,7 @@ async function Consent(props: PageProps<"/oauth/consent">) {
         <>
           <p className="mb-4 text-sm text-muted">
             Claude va a poder <b className="text-foreground">leer</b> tus entrenamientos, gimnasio, recuperación, comidas, peso y plan,
-            y <b className="text-foreground">cargar o corregir</b> comidas y pesajes. Siempre te muestra qué va a guardar antes de hacerlo.
+            y <b className="text-foreground">cargar o editar</b> comidas, pesajes, rutinas, fases y objetivos. Siempre te muestra qué va a guardar antes de hacerlo.
           </p>
           <p className="mb-5 text-xs text-muted">
             Cuenta: {d.user.email}. Lo podés desconectar cuando quieras desde la configuración de conectores de Claude.
