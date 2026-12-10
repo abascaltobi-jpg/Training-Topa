@@ -15,7 +15,7 @@ export const GROUPS: { key: string; label: string; muscles: string[]; zone: "sup
 ];
 
 export type GroupWeek = { sets: number; exercises: { name: string; sets: number }[] };
-export type MuscleWeek = { start: string; groups: Record<string, GroupWeek> };
+export type MuscleWeek = { start: string; groups: Record<string, GroupWeek>; unmapped: number; sports?: { name: string; minutes: number }[] };
 
 /** Cuenta series efectivas: el músculo principal del ejercicio suma 1 y cada secundario ½.
  *  Si un ejercicio toca dos músculos del mismo grupo (ej. dorsales y trapecio), cuenta una sola vez, con el mayor valor. */
@@ -24,10 +24,13 @@ export function muscleWeeks(sessions: GymSession[], cat: Catalog, lastWeekStart:
   for (let w = weeks - 1; w >= 0; w--) {
     const start = addDays(lastWeekStart, -7 * w), end = addDays(start, 6);
     const acc: Record<string, Map<string, number>> = Object.fromEntries(GROUPS.map((g) => [g.key, new Map()]));
+    let unmapped = 0;
     for (const s of sessions) {
       if (s.date < start || s.date > end) continue;
       for (const set of s.sets) {
+        if (set.warmup) continue;
         const ms = cat.muscles(set.exercise, set.category);
+        if (!ms.length) { unmapped++; continue; }
         for (const g of GROUPS) {
           const hits = ms.map((m, i) => (g.muscles.includes(m) ? (i === 0 ? 1 : 0.5) : 0));
           const v = Math.max(0, ...hits);
@@ -38,7 +41,7 @@ export function muscleWeeks(sessions: GymSession[], cat: Catalog, lastWeekStart:
       }
     }
     out.push({
-      start,
+      start, unmapped,
       groups: Object.fromEntries(GROUPS.map((g) => {
         const ex = [...acc[g.key]].map(([name, sets]) => ({ name, sets })).sort((a, b) => b.sets - a.sets);
         return [g.key, { sets: ex.reduce((n, e) => n + e.sets, 0), exercises: ex }];

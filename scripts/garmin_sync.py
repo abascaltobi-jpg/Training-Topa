@@ -91,6 +91,9 @@ def _get(d: Any, *path: str) -> Any:
         d = d.get(p)
     return d
 
+GARMIN_CUTOVER = "2026-12-11"  # desde esta fecha, Garmin es la fuente de las series de fuerza
+
+
 def parse_daily(day: str, sleep: dict | None, hrv: dict | None, stats: dict | None) -> dict | None:
     """Arma una fila de garmin_daily a partir de las 3 respuestas de Garmin."""
     s = _get(sleep, "dailySleepDTO") or {}
@@ -116,12 +119,16 @@ def parse_daily(day: str, sleep: dict | None, hrv: dict | None, stats: dict | No
         "body_battery_drained": _int(st.get("bodyBatteryDrainedValue")),
         "stress_avg": _int(st.get("averageStressLevel")) if (st.get("averageStressLevel") or -1) >= 0 else None,
         "steps": _int(st.get("totalSteps")),
+        # Gasto del día: total = metabolismo basal + actividad (en el día en curso, es lo que va hasta ahora)
+        "kcal_total": _int(st.get("totalKilocalories")),
+        "kcal_active": _int(st.get("activeKilocalories")),
+        "kcal_bmr": _int(st.get("bmrKilocalories")),
     }
-    if all(v is None for k, v in row.items() if k not in ("day", "hrv_status")):
+    if all(v is None for k, v in row.items() if k not in ("day", "hrv_status", "kcal_total", "kcal_active", "kcal_bmr")):
         return None  # ese día no hay datos (reloj sin usar)
     row["raw"] = {"sleep": s, "hrv": h, "stats": {k: st.get(k) for k in (
         "restingHeartRate", "averageStressLevel", "totalSteps", "bodyBatteryHighestValue", "bodyBatteryLowestValue",
-        "bodyBatteryChargedValue", "bodyBatteryDrainedValue", "totalKilocalories", "activeKilocalories")}}
+        "bodyBatteryChargedValue", "bodyBatteryDrainedValue", "totalKilocalories", "activeKilocalories", "bmrKilocalories")}}
     return row
 
 def _gmt(s: str | None) -> str | None:
@@ -221,9 +228,11 @@ def main() -> int:
     step = "buscar actividades de fuerza en Garmin"
     try:
         have_strength = db.select("strength_sessions", {"user_id": f"eq.{user_id}", "select": "id", "limit": "1"})
-        # Sesiones cuyas series se corrigieron a mano en Strava: no se pisan
+        # Desde GARMIN_CUTOVER las series del gimnasio salen de Garmin (Strava queda para cardio y carga).
+        # Las sesiones anteriores cuyas series se corrigieron a mano en Strava no se pisan.
         protected = {r["id"] for r in db.select("strength_sessions", {"user_id": f"eq.{user_id}", "select": "id",
-                                                                       "sets_source": "eq.strava"})}
+                                                                       "sets_source": "eq.strava",
+                                                                       "start_local": f"lt.{GARMIN_CUTOVER}"})}
         since = (today - dt.timedelta(days=21)).isoformat() if have_strength else "2015-01-01"
         # Para Garmin "fuerza" es un subtipo de "fitness_equipment": pedimos ese tipo y filtramos.
         acts = [a for a in (api.get_activities_by_date(since, today.isoformat(), "fitness_equipment") or [])
@@ -258,7 +267,7 @@ def main() -> int:
                 db.upsert("strength_sessions", [{**session, "user_id": user_id}], "id")
                 n_ok += 1
                 continue
-            db.upsert("strength_sessions", [{**session, "user_id": user_id}], "id")
+            db.upsert("strength_sessions", [{**session, "user_id": user_id, "sets_source": "garmin"}], "id")
             step = "guardar las series"
             db.delete("strength_sets", {"session_id": f"eq.{session['id']}"})
             db.upsert("strength_sets", [{**s, "session_id": session["id"], "user_id": user_id} for s in sets], "session_id,set_index")

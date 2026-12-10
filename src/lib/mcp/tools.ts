@@ -4,7 +4,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { addDays, todayISO, toNum } from "@/lib/format";
+import { addDays, foodDayISO, nowTimeAR, todayISO, toNum } from "@/lib/format";
+import { dailyWeights, nutritionContext } from "@/lib/nutrition";
+import { isakDerived } from "@/lib/isak";
 import { loadGym, exerciseHistory, setsByMuscle, MUSCLE_ES } from "@/lib/gym";
 import {
   PHASE_KINDS, exerciseLabel, loadPlan, nextPhase, phaseOn, phaseWeek, routineFor, scheme, setsText, suggest, weekdayOf,
@@ -31,27 +33,43 @@ const hours = (s: number | null) => (s == null ? null : round(s / 3600, 2));
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Formato AAAA-MM-DD");
 
 async function nutritionDays(sb: SupabaseClient, from: string, to: string) {
-  const [{ data: meals }, { data: targets }] = await Promise.all([
-    sb.from("meals").select("id, eaten_on, meal_type, description, kcal, protein_g, carbs_g, fat_g, notes")
+  const [{ data: meals }, { data: burn }, plan] = await Promise.all([
+    sb.from("meals").select("id, eaten_on, meal_type, description, estimated, kcal, protein_g, carbs_g, fat_g, notes")
       .gte("eaten_on", from).lte("eaten_on", to).order("eaten_on").order("created_at"),
-    sb.from("nutrition_targets").select("weekday, day_label, kcal, protein_g, carbs_g, fat_g"),
+    sb.from("garmin_daily").select("day, kcal_total").gte("day", from).lte("day", to),
+    loadPlan(sb),
   ]);
-  const days: Record<string, { comidas: unknown[]; total: Record<string, number>; objetivo: unknown }> = {};
+  const nut = await nutritionContext(sb, todayISO(), plan.week);
+  const days: Record<string, { comidas: unknown[]; total: Record<string, number>; objetivo: unknown; gasto_garmin_kcal?: number | null; balance_kcal?: number | null }> = {};
   for (const m of meals ?? []) {
-    const d = (days[m.eaten_on] ??= { comidas: [], total: { kcal: 0, grasas_g: 0, carbos_g: 0, proteinas_g: 0 }, objetivo: null });
+    const d = (days[m.eaten_on] ??= { comidas: [], total: { kcal: 0, grasas_g: 0, carbos_g: 0, proteinas_g: 0, kcal_estimadas: 0 }, objetivo: null });
     d.comidas.push({
-      id: m.id, tipo: m.meal_type, descripcion: m.description, kcal: toNum(m.kcal), grasas_g: toNum(m.fat_g),
+      id: m.id, tipo: m.meal_type, descripcion: m.description, estimada: !!m.estimated, kcal: toNum(m.kcal), grasas_g: toNum(m.fat_g),
       carbos_g: toNum(m.carbs_g), proteinas_g: toNum(m.protein_g), notas: m.notes,
     });
     d.total.kcal += toNum(m.kcal) ?? 0; d.total.proteinas_g += toNum(m.protein_g) ?? 0;
     d.total.carbos_g += toNum(m.carbs_g) ?? 0; d.total.grasas_g += toNum(m.fat_g) ?? 0;
+    if (m.estimated) d.total.kcal_estimadas += toNum(m.kcal) ?? 0;
   }
   for (const [date, d] of Object.entries(days)) {
-    const t = (targets ?? []).find((x) => x.weekday === weekdayOf(date));
-    d.objetivo = t ? { dia: t.day_label, kcal: toNum(t.kcal), grasas_g: toNum(t.fat_g), carbos_g: toNum(t.carbs_g), proteinas_g: toNum(t.protein_g) } : null;
+    const t = nut.forDate(date);
+    d.objetivo = { tipo_de_dia: t.kind, kcal: t.kcal, grasas_g: t.f, carbos_g: t.c, proteinas_g: t.p };
     for (const k of Object.keys(d.total)) d.total[k] = Math.round(d.total[k]);
+    const g = toNum((burn ?? []).find((x) => x.day === date)?.kcal_total);
+    d.gasto_garmin_kcal = g;
+    d.balance_kcal = g == null ? null : d.total.kcal - Math.round(g);
   }
-  return { days, targets: targets ?? [] };
+  const t = { plan: nut.plan };
+  return {
+    days,
+    reglas: {
+      kcal_dia_entreno: t.plan.kcalTrain, kcal_dia_descanso: t.plan.kcalRest,
+      proteinas: `${t.plan.protPerKg} g/kg del peso actual (${nut.weight ? round(nut.weight) : "?"} kg)`,
+      grasas: `${t.plan.fatG} g (piso ${t.plan.fatMinPerKg} g/kg)`, carbos: "completan las calorías",
+      tipo_de_dia: "sale del plan semanal: descanso → objetivo de descanso; cualquier otro → entreno",
+      dia_de_comida: "lo comido hasta las 4:00 cuenta para el día anterior",
+    },
+  };
 }
 
 export function registerTools(server: McpServer, sb: SupabaseClient) {
@@ -62,9 +80,10 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     annotations: { readOnlyHint: true },
   }, async () => {
     const today = todayISO();
+    const foodDay = foodDayISO();
     const [plan, gym, rec, nut, { data: w }] = await Promise.all([
-      loadPlan(sb), loadGym(sb), loadRecovery(sb, addDays(today, -40)), nutritionDays(sb, today, today),
-      sb.from("weigh_ins").select("measured_on, weight_kg, body_fat_pct").order("measured_on", { ascending: false }).limit(5),
+      loadPlan(sb), loadGym(sb), loadRecovery(sb, addDays(today, -40)), nutritionDays(sb, foodDay, foodDay),
+      sb.from("weigh_ins").select("measured_on, measured_at, created_at, weight_kg").order("measured_on", { ascending: false }).limit(15),
     ]);
     const phase = phaseOn(plan.phases, today);
     const ready = readiness(rec, today);
@@ -84,38 +103,46 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
         }) ?? [],
       } : null,
       ya_entreno_hoy: gym.sessions.filter((s) => s.date === today).map((s) => routineFor(s, plan.routines)?.routine.name ?? s.name),
-      recuperacion: ready ? { veredicto: ready.verdict.title, explicacion: ready.verdict.text, senales: ready.signals.map((s) => `${s.label}: ${s.text}`) } : "Todavía no hay datos de anoche de Garmin.",
-      comidas_de_hoy: nut.days[today] ?? { comidas: [], total: null },
-      pesajes_recientes: (w ?? []).map((r) => ({ fecha: r.measured_on, peso_kg: toNum(r.weight_kg), grasa_pct: toNum(r.body_fat_pct) })),
+      dia_de_descanso: dayPlan?.kind === "descanso",
+      recuperacion: dayPlan?.kind === "descanso" && ready
+        ? { veredicto: "Día de descanso", explicacion: `No toca entrenar. Recuperación: ${ready.verdict.title.toLowerCase()}.`, senales: ready.signals.map((s) => `${s.label}: ${s.text}`) }
+        : ready ? { veredicto: ready.verdict.title, explicacion: ready.verdict.text, senales: ready.signals.map((s) => `${s.label}: ${s.text}`) } : "Todavía no hay datos de anoche de Garmin.",
+      comidas_de_hoy: { dia_de_comida: foodDay, ...(nut.days[foodDay] ?? { comidas: [], total: null }) },
+      objetivo_de_hoy: (() => { const t = nut.days[foodDay]?.objetivo; return t ?? null; })(),
+      pesajes_recientes: dailyWeights(w ?? []).reverse().slice(0, 5).map((r) => ({ fecha: r.measured_on, hora: r.measured_at, peso_kg: round(toNum(r.weight_kg)) })),
       proximos_objetivos: plan.goals.filter((g) => !g.done && (!g.due || g.due >= today)).slice(0, 5).map((g) => ({ objetivo: g.title, fecha: g.due, detalle: g.detail })),
     });
   });
 
   server.registerTool("ver_comidas", {
     title: "Ver comidas",
-    description: "Comidas registradas entre dos fechas (inclusive), con totales por día y el objetivo de calorías y macros de ese día de la semana. Cada comida trae su id (sirve para corregirla o borrarla).",
+    description: "Comidas registradas entre dos fechas (inclusive), con totales por día, el objetivo de ese día (según sea de entreno o de descanso en el plan) y el balance contra el gasto de Garmin. Las comidas con estimada=true se marcan con ~. Cada comida trae su id (sirve para corregirla o borrarla).",
     inputSchema: { desde: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hace 6 días."), hasta: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy.") },
     annotations: { readOnlyHint: true },
   }, async ({ desde, hasta }) => {
-    const to = hasta ?? todayISO();
-    const { days, targets } = await nutritionDays(sb, desde ?? addDays(to, -6), to);
-    return ok({ dias: days, objetivos_por_dia_de_semana: targets });
+    const to = hasta ?? foodDayISO();
+    const { days, reglas } = await nutritionDays(sb, desde ?? addDays(to, -6), to);
+    return ok({ dias: days, como_se_calcula_el_objetivo: reglas });
   });
 
   server.registerTool("ver_cuerpo", {
     title: "Ver peso y composición corporal",
-    description: "Pesajes (balanza Omron: peso, % grasa, % músculo, grasa visceral) y estudios de antropometría (ISAK: pliegues, perímetros, masas).",
+    description: "Pesajes de la balanza (un valor por día: el primero de la mañana) y estudios de antropometría ISAK con sus porcentajes calculados. La composición corporal se juzga SOLO por ISAK (suma de 6 pliegues y masa grasa); el % de grasa/músculo/visceral de la balanza es una estimación ruidosa: no saques conclusiones de eso.",
     inputSchema: { dias: z.number().int().min(1).max(730).optional().describe("Cuántos días hacia atrás. Por defecto 90.") },
     annotations: { readOnlyHint: true },
   }, async ({ dias }) => {
     const from = addDays(todayISO(), -(dias ?? 90));
     const [{ data: w }, { data: a }] = await Promise.all([
-      sb.from("weigh_ins").select("id, measured_on, weight_kg, body_fat_pct, muscle_pct, visceral_fat, notes").gte("measured_on", from).order("measured_on"),
+      sb.from("weigh_ins").select("id, measured_on, measured_at, created_at, weight_kg, body_fat_pct, muscle_pct, visceral_fat, notes").gte("measured_on", from).order("measured_on"),
       sb.from("anthropometry").select("*").order("measured_on", { ascending: false }).limit(6),
     ]);
+    const isak = (a ?? []).map(({ user_id: _u, created_at: _c, ...r }) => r);
     return ok({
-      pesajes: (w ?? []).map((r) => ({ id: r.id, fecha: r.measured_on, peso_kg: toNum(r.weight_kg), grasa_pct: toNum(r.body_fat_pct), musculo_pct: toNum(r.muscle_pct), grasa_visceral: toNum(r.visceral_fat), notas: r.notes })),
-      antropometria: (a ?? []).map(({ user_id: _u, created_at: _c, ...r }) => r),
+      pesajes_por_dia: dailyWeights(w ?? []).map((r) => ({
+        id: r.id, fecha: r.measured_on, hora: r.measured_at, peso_kg: round(toNum(r.weight_kg)), notas: r.notes,
+        balanza_estimacion_ruidosa: { grasa_pct: toNum(r.body_fat_pct), musculo_pct: toNum(r.muscle_pct), grasa_visceral: toNum(r.visceral_fat) },
+      })),
+      antropometria_isak: isak.map((r, i) => ({ ...r, calculado: isakDerived(r, isak[i + 1]) })),
     });
   });
 
@@ -270,11 +297,12 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
 
   server.registerTool("cargar_comida", {
     title: "Cargar comida",
-    description: "Registra una comida. Si el usuario no da calorías ni macros, estimalos vos a partir de lo que comió (y aclaráselo). Antes de cargar, mostrale el resumen.",
+    description: "Registra una comida. Si el usuario no da calorías ni macros, estimalos vos a partir de lo que comió (y aclaráselo) y mandá estimada=true. Antes de cargar, mostrale el resumen.",
     inputSchema: {
       tipo: z.enum(MEAL_VALUES).describe("desayuno, colacion, almuerzo, pre_entreno, post_entreno, merienda o cena"),
       descripcion: z.string().min(1).max(500),
-      fecha: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy (hora de Argentina)."),
+      fecha: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy (hora de Argentina; lo comido hasta las 4:00 cuenta para el día anterior)."),
+      estimada: z.boolean().optional().describe("true si las calorías/macros los estimaste vos (no los midió el usuario). Se marca con ~ en la app."),
       kcal: z.number().min(0).max(10000).optional(),
       grasas_g: z.number().min(0).max(1000).optional(),
       carbos_g: z.number().min(0).max(2000).optional(),
@@ -284,7 +312,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     annotations: { readOnlyHint: false, destructiveHint: false },
   }, async (a) => {
     const { data, error } = await sb.from("meals").insert({
-      eaten_on: a.fecha ?? todayISO(), meal_type: a.tipo, description: a.descripcion, kcal: a.kcal ?? null,
+      eaten_on: a.fecha ?? foodDayISO(), meal_type: a.tipo, description: a.descripcion, kcal: a.kcal ?? null, estimated: a.estimada ?? false,
       protein_g: a.proteinas_g ?? null, carbs_g: a.carbos_g ?? null, fat_g: a.grasas_g ?? null, notes: a.notas ?? null,
     }).select("id, eaten_on").single();
     if (error) return fail(`No se pudo guardar: ${error.message}`);
@@ -297,6 +325,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     inputSchema: {
       peso_kg: z.number().min(20).max(300),
       fecha: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy."),
+      hora: z.string().regex(/^\d{2}:\d{2}$/).optional().describe("HH:MM. Por defecto, ahora. Si hay varios pesajes en un día, cuenta el primero de la mañana."),
       grasa_pct: z.number().min(2).max(70).optional(),
       musculo_pct: z.number().min(5).max(70).optional(),
       grasa_visceral: z.number().min(1).max(30).optional(),
@@ -305,7 +334,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     annotations: { readOnlyHint: false, destructiveHint: false },
   }, async (a) => {
     const { data, error } = await sb.from("weigh_ins").insert({
-      measured_on: a.fecha ?? todayISO(), weight_kg: a.peso_kg, body_fat_pct: a.grasa_pct ?? null,
+      measured_on: a.fecha ?? todayISO(), measured_at: a.hora ?? (a.fecha && a.fecha !== todayISO() ? null : nowTimeAR()), weight_kg: a.peso_kg, body_fat_pct: a.grasa_pct ?? null,
       muscle_pct: a.musculo_pct ?? null, visceral_fat: a.grasa_visceral ?? null, notes: a.notas ?? null,
     }).select("id, measured_on").single();
     if (error) return fail(`No se pudo guardar: ${error.message}`);
@@ -320,6 +349,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
       tipo: z.enum(MEAL_VALUES).optional(), descripcion: z.string().min(1).max(500).optional(), fecha: isoDate.optional(),
       kcal: z.number().min(0).max(10000).optional(), grasas_g: z.number().min(0).max(1000).optional(),
       carbos_g: z.number().min(0).max(2000).optional(), proteinas_g: z.number().min(0).max(1000).optional(), notas: z.string().max(500).optional(),
+      estimada: z.boolean().optional(),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, async (a) => {
@@ -332,6 +362,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     if (a.carbos_g != null) row.carbs_g = a.carbos_g;
     if (a.grasas_g != null) row.fat_g = a.grasas_g;
     if (a.notas != null) row.notes = a.notas;
+    if (a.estimada != null) row.estimated = a.estimada;
     if (!Object.keys(row).length) return fail("No mandaste nada para cambiar.");
     const { data, error } = await sb.from("meals").update(row).eq("id", a.id).select("id");
     if (error) return fail(`No se pudo guardar: ${error.message}`);

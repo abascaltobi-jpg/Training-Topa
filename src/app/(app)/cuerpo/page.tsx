@@ -1,7 +1,11 @@
-// Cuerpo → Pesajes: carga del peso de la balanza, tendencia y lista.
+// Cuerpo → Balanza (Omron): SOLO la tendencia del peso (promedio de 7 días, un pesaje por día: el primero de la mañana).
+// El % de grasa, % músculo y visceral de la balanza se muestran en gris como estimación ruidosa:
+// no se usan para conclusiones ni para la proyección (la composición sale del ISAK).
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format";
+import { addDays, fmt, fmtDelta, nowTimeAR, shortDate, todayISO, toNum } from "@/lib/format";
+import { dailyWeights } from "@/lib/nutrition";
+import Link from "next/link";
 import { avgAt, movingAverage } from "@/lib/stats";
 import { addWeighIn, deleteWeighIn } from "../actions";
 import { ActionForm, DeleteButton, Field } from "@/components/forms";
@@ -20,20 +24,24 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
 
   const { data } = await supabase
     .from("weigh_ins")
-    .select("id, measured_on, weight_kg, body_fat_pct, muscle_pct, visceral_fat, notes")
+    .select("id, measured_on, measured_at, created_at, weight_kg, body_fat_pct, muscle_pct, visceral_fat, notes")
     .gte("measured_on", addDays(today, -400))
     .order("measured_on", { ascending: true })
     .order("created_at", { ascending: true });
 
-  const rows = (data ?? []).map((r) => ({
+  const counted = new Set(dailyWeights(data ?? []).map((r) => r.id as string));
+  const all = (data ?? []).map((r) => ({
     id: r.id as string,
     date: r.measured_on as string,
+    time: (r.measured_at as string | null)?.slice(0, 5) ?? null,
+    counts: counted.has(r.id as string),
     value: toNum(r.weight_kg)!,
     fat: toNum(r.body_fat_pct),
     muscle: toNum(r.muscle_pct),
     visceral: toNum(r.visceral_fat),
     notes: r.notes as string | null,
   }));
+  const rows = all.filter((r) => r.counts); // un valor por día alimenta el promedio
   const withAvg = movingAverage(rows, 7);
   const last = withAvg.at(-1);
   const avgNow = last?.avg ?? null;
@@ -47,7 +55,6 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
       series: s.filter((r) => r.date >= addDays(today, -days)).map((r) => ({ date: r.date, value: r[k]! })) };
   };
   const fat = lastTwo("fat"), muscle = lastTwo("muscle"), visceral = lastTwo("visceral");
-  const visceralLevel = visceral.value === null ? null : visceral.value <= 9 ? "Normal (1–9)" : visceral.value <= 14 ? "Alto (10–14)" : "Muy alto (15–30)";
   const chartData = withAvg.filter((r) => r.date >= addDays(today, -days));
 
   return (
@@ -55,12 +62,11 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
       <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría y recuperación" />
       <Tabs items={CUERPO_TABS} active="/cuerpo" />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-6 grid gap-3 sm:grid-cols-3">
         <Stat label="Peso (prom. 7 días)" value={fmt(avgNow)} unit="kg"
-          hint={last ? `Último: ${fmt(last.value)} kg · 7 días: ${fmtDelta(avgNow !== null && avg7ago !== null ? avgNow - avg7ago : null) ?? "—"} · 30 días: ${fmtDelta(avgNow !== null && avg30ago !== null ? avgNow - avg30ago : null) ?? "—"}` : "Sin datos"} />
-        <Stat label="% grasa" value={fmt(fat.value)} unit="%" hint={fat.hint} />
-        <Stat label="% músculo" value={fmt(muscle.value)} unit="%" hint={muscle.hint} />
-        <Stat label="Grasa visceral" value={fmt(visceral.value, 0)} unit="nivel" hint={visceralLevel ? `${visceralLevel} · ${visceral.hint}` : visceral.hint} />
+          hint={last ? `Último: ${fmt(last.value)} kg (${shortDate(last.date)})` : "Sin datos"} />
+        <Stat label="Cambio en 7 días" value={fmtDelta(avgNow !== null && avg7ago !== null ? avgNow - avg7ago : null) ?? "—"} unit="kg" hint="Del promedio de 7 días" />
+        <Stat label="Cambio en 30 días" value={fmtDelta(avgNow !== null && avg30ago !== null ? avgNow - avg30ago : null) ?? "—"} unit="kg" hint="Del promedio de 7 días" />
       </div>
 
       <div className="mb-6 grid gap-3 lg:grid-cols-3">
@@ -76,22 +82,35 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
           <ActionForm action={addWeighIn}>
             <div className="grid grid-cols-2 gap-3">
               <Field name="measured_on" label="Fecha" type="date" defaultValue={today} required />
-              <Field name="weight_kg" label="Peso" unit="kg" required placeholder="72,5" />
+              <Field name="measured_at" label="Hora" type="time" defaultValue={nowTimeAR()} />
+              <Field name="weight_kg" label="Peso" unit="kg" required placeholder="72,5" className="col-span-2" />
               <Field name="body_fat_pct" label="% grasa" unit="%" placeholder="17,6" />
               <Field name="muscle_pct" label="% músculo" unit="%" placeholder="38,5" />
               <Field name="visceral_fat" label="Grasa visceral" unit="nivel" placeholder="5" />
               <Field name="notes" label="Nota" type="text" placeholder="ej.: post fondo" />
             </div>
-            <p className="mt-3 text-xs text-muted">Copiá los 4 valores que te da la Omron. Consejo: pesate siempre en las mismas condiciones (al levantarte, después del baño, sin ropa): la bioimpedancia cambia mucho según cuánta agua tengas.</p>
+            <p className="mt-3 text-xs text-muted">Pesate al levantarte, después del baño y sin ropa. Si te pesás más de una vez en el día, cuenta el primero de la mañana. Los otros 3 valores de la Omron son opcionales: son una estimación por bioimpedancia y cambian mucho según cuánta agua tengas.</p>
           </ActionForm>
         </Card>
       </div>
 
-      <div className="mb-6 grid gap-3 lg:grid-cols-3">
-        <Card title="% grasa"><TrendChart data={fat.series} unit="%" height={160} /></Card>
-        <Card title="% músculo"><TrendChart data={muscle.series} unit="%" height={160} /></Card>
-        <Card title="Grasa visceral (nivel)"><TrendChart data={visceral.series} unit="" decimals={0} height={160} /></Card>
-      </div>
+      <Card className="mb-6 opacity-70">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-medium text-muted">Estimación de balanza (ruidosa)</h2>
+          <Link href="/cuerpo/antropometria" className="text-xs text-accent hover:underline">La composición real está en ISAK →</Link>
+        </div>
+        <dl className="grid grid-cols-3 gap-3 text-muted">
+          {[{ l: "% grasa", v: fmt(fat.value), u: "%", h: fat.hint }, { l: "% músculo", v: fmt(muscle.value), u: "%", h: muscle.hint },
+            { l: "Visceral", v: fmt(visceral.value, 0), u: "nivel", h: visceral.hint }].map((x) => (
+            <div key={x.l}>
+              <dt className="text-xs uppercase tracking-wide">{x.l}</dt>
+              <dd className="text-lg tabular-nums">{x.v}<span className="ml-1 text-xs">{x.u}</span></dd>
+              <dd className="text-xs">{x.h}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-3 text-xs text-muted">La bioimpedancia de la balanza varía con el agua, la comida y la hora: no se usa para sacar conclusiones ni para la proyección.</p>
+      </Card>
 
       <Card title="Registros">
         {rows.length === 0 ? (
@@ -102,30 +121,35 @@ export default async function CuerpoPage(props: PageProps<"/cuerpo">) {
               <thead className="text-left text-xs text-muted">
                 <tr>
                   <th className="py-2 pr-4 font-normal">Fecha</th>
+                  <th className="py-2 pr-4 font-normal">Hora</th>
                   <th className="py-2 pr-4 text-right font-normal">Peso (kg)</th>
                   <th className="py-2 pr-4 text-right font-normal">Prom. 7d</th>
-                  <th className="py-2 pr-4 text-right font-normal">% grasa</th>
-                  <th className="py-2 pr-4 text-right font-normal">% músculo</th>
-                  <th className="py-2 pr-4 text-right font-normal">Visceral</th>
+                  <th className="py-2 pr-4 text-right font-normal text-muted/70">% grasa*</th>
+                  <th className="py-2 pr-4 text-right font-normal text-muted/70">% músc.*</th>
+                  <th className="py-2 pr-4 text-right font-normal text-muted/70">Visc.*</th>
                   <th className="py-2 pr-4 font-normal">Nota</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {[...withAvg].reverse().slice(0, 60).map((r) => (
-                  <tr key={r.id} className="border-t border-line">
+                {[...all].reverse().slice(0, 60).map((r) => (
+                  <tr key={r.id} className={`border-t border-line ${r.counts ? "" : "text-muted"}`}>
                     <td className="py-2 pr-4">{shortDate(r.date)}</td>
-                    <td className="py-2 pr-4 text-right font-medium">{fmt(r.value)}</td>
-                    <td className="py-2 pr-4 text-right text-muted">{fmt(r.avg)}</td>
-                    <td className="py-2 pr-4 text-right">{fmt(r.fat)}</td>
-                    <td className="py-2 pr-4 text-right">{fmt(r.muscle)}</td>
-                    <td className="py-2 pr-4 text-right">{fmt(r.visceral, 0)}</td>
+                    <td className="py-2 pr-4">{r.time ?? "—"}</td>
+                    <td className="py-2 pr-4 text-right font-medium" title={r.counts ? undefined : "No cuenta: no es el primer pesaje del día"}>
+                      {fmt(r.value)}{!r.counts && <span className="ml-1 text-xs font-normal">(no cuenta)</span>}
+                    </td>
+                    <td className="py-2 pr-4 text-right text-muted">{fmt(withAvg.find((x) => x.id === r.id)?.avg ?? null)}</td>
+                    <td className="py-2 pr-4 text-right text-muted/70">{fmt(r.fat)}</td>
+                    <td className="py-2 pr-4 text-right text-muted/70">{fmt(r.muscle)}</td>
+                    <td className="py-2 pr-4 text-right text-muted/70">{fmt(r.visceral, 0)}</td>
                     <td className="py-2 pr-4 text-muted">{r.notes}</td>
                     <td className="py-1 text-right"><DeleteButton action={deleteWeighIn} id={r.id} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <p className="mt-2 text-xs text-muted">* Estimación de la balanza (ruidosa).</p>
           </div>
         )}
       </Card>

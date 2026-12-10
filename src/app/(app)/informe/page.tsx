@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, fmt, todayISO } from "@/lib/format";
+import { addDays, fmt, shortDate, todayISO } from "@/lib/format";
 import { weekStart } from "@/lib/training";
 import { weeklyReport, type Note } from "@/lib/report";
 import { Card, PageHeader } from "@/components/ui";
@@ -131,7 +131,7 @@ export default async function InformePage(props: PageProps<"/informe">) {
           <div className="divide-y divide-line">
             <Row label="Peso promedio" value={b.promedio != null ? `${fmt(b.promedio)} kg` : "—"} extra={<Diff a={b.promedio} b={b.promedioAnterior} d={1} unit=" kg" good="down" />} />
             <Row label="Pesajes" value={b.pesajes} />
-            {b.grasa != null && <Row label="% grasa (balanza)" value={`${fmt(b.grasa)} %`} />}
+            {b.isak?.sumaPliegues != null && <Row label={`Suma de 6 pliegues (ISAK ${shortDate(b.isak.fecha)})`} value={`${fmt(b.isak.sumaPliegues)} mm`} />}
             <Row label="Sueño promedio" value={rc.sueno != null ? `${fmt(rc.sueno)} h` : "—"} extra={<Diff a={rc.sueno} b={rc.suenoAnterior} d={1} unit=" h" good="up" />} />
             <Row label="HRV promedio" value={rc.hrv != null ? `${fmt(rc.hrv, 0)} ms` : "—"} extra={<Diff a={rc.hrv} b={rc.hrvAnterior} unit=" ms" good="up" />} />
             <Row label="FC en reposo" value={rc.fcReposo != null ? `${fmt(rc.fcReposo, 0)} lpm` : "—"} extra={<Diff a={rc.fcReposo} b={rc.fcReposoAnterior} unit=" lpm" good="down" />} />

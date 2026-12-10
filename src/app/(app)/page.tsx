@@ -6,9 +6,10 @@ import { Icon } from "@/components/Icon";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { Today } from "@/components/Today";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, fmt, shortDate, todayISO, toNum } from "@/lib/format";
+import { addDays, fmt, foodDayISO, shortDate, todayISO, toNum } from "@/lib/format";
+import { dailyWeights, nutritionContext } from "@/lib/nutrition";
 import { syncIfStale } from "@/lib/strava";
-import { fmtDuration, isRun, weekStart } from "@/lib/training";
+import { fmtDuration, isLegSport, isRun, sportLabel, weekStart } from "@/lib/training";
 import { loadRecovery, readiness } from "@/lib/recovery";
 import { loadGym } from "@/lib/gym";
 import { acwrZone, loadActivities, loadSeries } from "@/lib/load";
@@ -30,18 +31,19 @@ export default async function Home() {
   const today = todayISO();
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
   await syncIfStale(supabase); // trae actividades nuevas de Strava si pasó más de media hora
-  const [{ data: w }, { data: m }, { data: a }, { data: t }, { data: acts }, { data: conn }, rec] = await Promise.all([
-    supabase.from("weigh_ins").select("measured_on, weight_kg, body_fat_pct").order("measured_on", { ascending: true }),
-    supabase.from("meals").select("meal_type, kcal, protein_g, carbs_g, fat_g").eq("eaten_on", today),
-    supabase.from("anthropometry").select("measured_on, sum_6_skinfolds")
+  const foodDay = foodDayISO(); // hasta las 4 de la mañana, lo que comés cuenta para el día anterior
+  const [{ data: w }, { data: m }, { data: a }, { data: acts }, { data: conn }, rec] = await Promise.all([
+    supabase.from("weigh_ins").select("measured_on, measured_at, created_at, weight_kg").order("measured_on", { ascending: true }),
+    supabase.from("meals").select("meal_type, kcal, protein_g, carbs_g, fat_g").eq("eaten_on", foodDay),
+    supabase.from("anthropometry").select("measured_on, sum_6_skinfolds, weight_kg, fat_mass_kg")
       .order("measured_on", { ascending: false }).limit(1),
-    supabase.from("nutrition_targets").select("day_label, kcal, protein_g, carbs_g, fat_g").eq("weekday", weekday).maybeSingle(),
     supabase.from("activities").select("sport_type, distance_m, moving_time_s").gte("start_date_local", weekStart(today)),
     supabase.from("strava_connections").select("athlete_id").maybeSingle(),
     loadRecovery(supabase, addDays(today, -40)),
   ]);
   const [plan, gym, loadActs] = await Promise.all([loadPlan(supabase), loadGym(supabase), loadActivities(supabase)]);
   const loadNow = loadSeries(loadActs, today).at(-1);
+  const nut = await nutritionContext(supabase, today, plan.week);
   const acwr = acwrZone(loadNow?.acwr ?? null);
 
   // Hoy
@@ -56,23 +58,32 @@ export default async function Home() {
   const meals = (m ?? []).map((r) => ({ type: r.meal_type as string, kcal: toNum(r.kcal), f: toNum(r.fat_g), c: toNum(r.carbs_g), p: toNum(r.protein_g) }));
   const tot = (k: "kcal" | "f" | "c" | "p") => meals.reduce((s, r) => s + (r[k] ?? 0), 0);
   const eaten = { kcal: tot("kcal"), f: tot("f"), c: tot("c"), p: tot("p") };
-  const target = t ? { kcal: toNum(t.kcal), f: toNum(t.fat_g), c: toNum(t.carbs_g), p: toNum(t.protein_g) } : null;
+  const target = nut.forDate(foodDay, plan.week[new Date(`${foodDay}T12:00:00Z`).getUTCDay()]?.label ?? null);
+  const restDay = plan.week[weekday]?.kind === "descanso";
 
   // Peso y proyección
-  const raw = (w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! }));
-  const fatPct = toNum([...(w ?? [])].reverse().find((r) => r.body_fat_pct != null)?.body_fat_pct);
+  const raw = dailyWeights(w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! }));
+  // La composición se ancla al último ISAK (no a la balanza)
+  const st = a?.[0];
+  const anchor = st && toNum(st.weight_kg) && toNum(st.fat_mass_kg)
+    ? { date: st.measured_on as string, weight: toNum(st.weight_kg)!, fatKg: toNum(st.fat_mass_kg)!, sum6: toNum(st.sum_6_skinfolds) } : null;
   const trip = plan.goals.find((g) => !g.done && g.due && g.due > today && /b[uú]zios/i.test(g.title))
     ?? plan.goals.find((g) => !g.done && g.due && g.due > today);
-  const proj = trip ? projectWeight(raw, today, trip.due!, fatPct) : null;
+  const proj = trip ? projectWeight(raw, today, trip.due!, anchor) : null;
 
   // Gimnasio
-  const weeks = muscleWeeks(gym.sessions, gym.catalog, weekStart(today), 4);
+  const weeks = muscleWeeks(gym.sessions, gym.catalog, weekStart(today), 4).map((w) => ({
+    ...w,
+    sports: loadActs.filter((x) => isLegSport(x.sport) && x.date >= w.start && x.date <= addDays(w.start, 6))
+      .map((x) => ({ name: sportLabel(x.sport), minutes: x.minutes })),
+  }));
   const series = progressionSeries(gym.sessions, gym.catalog);
   const firstToday = todayRoutine?.exercises.map((e) => e.exercise).find((n) => n && series.some((s) => s.name === n)) ?? undefined;
 
   const alerts = buildAlerts({
     today, sessions: gym.sessions, cat: gym.catalog, lastWeighIn: raw.at(-1)?.date ?? null,
     protein: eaten.p, proteinTarget: target?.p ?? null, lastNight: rec.at(-1), hour: hourAR(),
+    legSportDates: loadActs.filter((x) => isLegSport(x.sport)).map((x) => x.date), acwr: loadNow?.acwr ?? null, restDay,
   });
 
   const nextGoals = plan.goals.filter((g) => !g.done && g.due && g.due >= today).slice(0, 3);
@@ -87,7 +98,7 @@ export default async function Home() {
 
       <div className="mb-3 grid gap-3 lg:grid-cols-2">
         <Card title="Hoy">
-          <RecoveryLight ready={ready} />
+          <RecoveryLight ready={ready} restDay={restDay} />
           <div className="mt-4">
             {!todayPlan ? (
               <p className="text-sm text-muted">No hay nada planificado para hoy. Armá tu semana tipo en <Link href="/calendario" className="text-accent hover:underline">Calendario</Link>.</p>
@@ -123,8 +134,9 @@ export default async function Home() {
             )}
           </div>
         </Card>
-        <Card title="Macros de hoy">
-          <MacroDay eaten={eaten} target={target} meals={meals} label={t?.day_label} />
+        <Card title={foodDay === today ? "Macros de hoy" : "Macros de anoche (cuenta para ayer)"}>
+          <MacroDay eaten={eaten} target={target} meals={meals}
+            label={`${target.kind === "descanso" ? "Día de descanso" : "Día de entreno"} · ${fmt(target.kcal, 0)} kcal`} />
           <Link href="/alimentacion" className="mt-3 inline-block text-xs text-accent hover:underline">Ver comidas del día</Link>
         </Card>
       </div>

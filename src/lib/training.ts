@@ -9,6 +9,9 @@ const SPORTS: Record<string, string> = {
   HighIntensityIntervalTraining: "HIIT", Soccer: "Fútbol", Tennis: "Tenis", Padel: "Pádel",
 };
 export const sportLabel = (s: string | null) => (s ? SPORTS[s] ?? s : "—");
+/** Deportes que trabajan las piernas aunque no sean gimnasio (fútbol, tenis, pádel…): cuentan como estímulo de pierna. */
+export const LEG_SPORTS = ["Soccer", "Futsal", "Tennis", "Padel", "Squash", "Racquetball", "Badminton", "Pickleball", "Basketball", "Volleyball", "Handball"];
+export const isLegSport = (s: string | null) => !!s && LEG_SPORTS.includes(s);
 export const isRun = (s: string | null) => s === "Run" || s === "TrailRun" || s === "VirtualRun";
 export const isRide = (s: string | null) => !!s && /Ride$/.test(s);
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-export type ExSeries = { name: string; label: string; points: { date: string; e1rm: number; best: string }[] };
+export type ExSeries = { name: string; label: string; points: { date: string; e1rm: number; best: string; approx?: boolean }[] };
 
 const nf = (n: number, d = 1) => n.toLocaleString("es-AR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const ts = (iso: string) => Date.parse(`${iso}T12:00:00Z`);
@@ -48,17 +48,20 @@ export function ExerciseProgress({ series, initial }: { series: ExSeries[]; init
               return (
                 <div className="rounded-lg border border-line bg-background px-3 py-2 text-xs shadow-lg">
                   <p className="mb-1 text-muted">{new Date(r.t).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p>
-                  <p className="font-medium tabular-nums">1RM estimado: {nf(r.e1rm)} kg</p>
+                  <p className="font-medium tabular-nums">1RM estimado: {nf(r.e1rm)} kg{r.approx ? " (aprox)" : ""}</p>
                   <p className="tabular-nums text-muted">Mejor serie: {r.best}</p>
+                  {r.approx && <p className="text-warn">Más de 12 repeticiones: estimación aproximada</p>}
                 </div>
               );
             }} />
             <Line dataKey="e1rm" stroke="var(--accent)" strokeWidth={2} isAnimationActive={false}
-              dot={{ r: 4, fill: "var(--accent)", stroke: "var(--panel)", strokeWidth: 2 }} activeDot={{ r: 6, stroke: "var(--panel)", strokeWidth: 2 }} />
+              dot={(p: { cx?: number; cy?: number; index?: number; payload?: { approx?: boolean } }) => (
+                <circle key={p.index} cx={p.cx} cy={p.cy} r={4} fill={p.payload?.approx ? "var(--panel)" : "var(--accent)"} stroke={p.payload?.approx ? "var(--accent)" : "var(--panel)"} strokeWidth={2} />
+              )} activeDot={{ r: 6, stroke: "var(--panel)", strokeWidth: 2 }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="mt-1 text-xs text-muted">Se calcula con la mejor serie de cada día (hasta 12 repeticiones).</p>
+      <p className="mt-1 text-xs text-muted">Se calcula con la mejor serie de cada día de hasta 12 repeticiones. Si ese día todas pasaron de 12, el punto es aproximado (hueco).</p>
     </div>
   );
 }

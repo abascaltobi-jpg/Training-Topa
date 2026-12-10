@@ -1,15 +1,17 @@
-// Cuerpo → Antropometría: estudios ISAK con el mismo formato que el informe ISAKMetry.
+// Cuerpo → ISAK: la verdad de la composición corporal. La métrica estrella es la suma de 6 pliegues.
+// Comparador entre dos estudios cualesquiera con Δ. Si la cintura cambia y los pliegues no acompañan,
+// se marca "revisar medición" y no se cuenta como progreso ni como alerta.
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format";
-import { derive, type Derived, type Study } from "@/lib/isak";
+import { derive, waistSuspect, type Derived, type Study } from "@/lib/isak";
 import { addAnthropometry, deleteAnthropometry } from "../../actions";
 import { ActionForm, DeleteButton, Field } from "@/components/forms";
 import { TrendChart, type Point } from "@/components/TrendChart";
 import { CUERPO_TABS, Tabs } from "@/components/Tabs";
 import { Card, PageHeader, Stat } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Antropometría" };
+export const metadata: Metadata = { title: "ISAK" };
 
 // Nombres iguales a los del informe de tu antropometrista
 const BASIC = [["weight_kg", "Masa corporal", "kg"], ["height_cm", "Talla", "cm"]] as const;
@@ -27,7 +29,7 @@ const COMPOSITION = [
 ] as const;
 
 type Row = Study & { id: string; date: string; evaluator: string | null; notes: string | null; d: Derived };
-type Line = { label: string; get: (r: Row) => number | null; dec: number; strong?: boolean; ref?: string };
+type Line = { label: string; get: (r: Row) => number | null; dec: number; strong?: boolean; ref?: string; waist?: boolean };
 type Section = { title: string; lines: Line[] };
 
 const SECTIONS: Section[] = [
@@ -36,7 +38,7 @@ const SECTIONS: Section[] = [
     ...SKINFOLDS.map(([k, l]) => ({ label: `${l} (mm)`, get: (r: Row) => r[k], dec: 1 })),
     { label: "Sumatorio de 6 pliegues (mm)", get: (r) => r.d.sum6, dec: 1, strong: true },
   ] },
-  { title: "Perímetros", lines: GIRTHS.map(([k, l]) => ({ label: `${l} (cm)`, get: (r) => r[k], dec: 1 })) },
+  { title: "Perímetros", lines: GIRTHS.map(([k, l]) => ({ label: `${l} (cm)`, get: (r) => r[k], dec: 1, waist: k === "g_waist" })) },
   { title: "Composición corporal", lines: [
     { label: "Masa grasa (kg)", get: (r) => r.fat_mass_kg, dec: 2 },
     { label: "Masa grasa (%)", get: (r) => r.d.fatPct, dec: 2 },
@@ -55,9 +57,9 @@ const SECTIONS: Section[] = [
     { label: "Brazo flexionado − relajado (cm)", get: (r) => r.d.armFlexedMinusRelaxed, dec: 1 },
   ] },
   { title: "Índices de salud", lines: [
-    { label: "Índice cintura cadera", get: (r) => r.d.waistHip, dec: 2, ref: "< 1,00" },
-    { label: "Índice de conicidad", get: (r) => r.d.conicity, dec: 2, ref: "< 1,4" },
-    { label: "Índice cintura talla", get: (r) => r.d.waistHeight, dec: 2, ref: "< 0,50" },
+    { label: "Índice cintura cadera", get: (r) => r.d.waistHip, dec: 2, ref: "< 1,00", waist: true },
+    { label: "Índice de conicidad", get: (r) => r.d.conicity, dec: 2, ref: "< 1,4", waist: true },
+    { label: "Índice cintura talla", get: (r) => r.d.waistHeight, dec: 2, ref: "< 0,50", waist: true },
     { label: "IMC (kg/m²)", get: (r) => r.d.bmi, dec: 1, ref: "18,5–24,9*" },
     { label: "Índice de distribución grasa", get: (r) => r.d.fatDistribution, dec: 2 },
   ] },
@@ -65,7 +67,8 @@ const SECTIONS: Section[] = [
 
 const NUMERIC_KEYS = [...BASIC.map((b) => b[0]), ...SKINFOLDS.map((s) => s[0]), ...GIRTHS.map((g) => g[0]), ...COMPOSITION.map((c) => c[0])];
 
-export default async function AntropometriaPage() {
+export default async function AntropometriaPage(props: PageProps<"/cuerpo/antropometria">) {
+  const sp = await props.searchParams;
   const supabase = await createClient();
   const { data } = await supabase.from("anthropometry").select("*").order("measured_on", { ascending: true });
 
@@ -73,8 +76,16 @@ export default async function AntropometriaPage() {
     const s = Object.fromEntries(NUMERIC_KEYS.map((k) => [k, toNum(r[k])])) as Study;
     return { ...s, id: r.id, date: r.measured_on, evaluator: r.evaluator, notes: r.notes, d: derive(s) };
   });
-  const latest = rows.at(-1);
-  const prev = rows.at(-2);
+  // Cinturas sospechosas: comparadas con el estudio inmediatamente anterior
+  const suspect = new Set(rows.filter((r, i) => waistSuspect(r, rows[i - 1])).map((r) => r.id));
+  const flagged = (ln: Line, r: Row) => !!ln.waist && suspect.has(r.id);
+  // Comparador: A (más nuevo) contra B. Por defecto, el último contra el anterior.
+  const pick = (v: unknown) => rows.find((r) => r.id === v);
+  let latest: Row | undefined = pick(sp.a) ?? rows.at(-1);
+  let prev: Row | undefined = pick(sp.b) ?? (latest ? rows[rows.indexOf(latest) - 1] : undefined);
+  if (latest && prev && prev.date > latest.date) [latest, prev] = [prev, latest];
+  if (prev?.id === latest?.id) prev = undefined;
+  const waistBad = !!latest && !!prev && (suspect.has(latest.id) || suspect.has(prev.id));
   const series = (get: (r: Row) => number | null): Point[] =>
     rows.flatMap((r) => { const v = get(r); return v === null ? [] : [{ date: r.date, value: v }]; });
   const delta = (get: (r: Row) => number | null, dec = 1) => {
@@ -89,21 +100,50 @@ export default async function AntropometriaPage() {
       <PageHeader title="Cuerpo" subtitle="Pesajes, antropometría y recuperación" />
       <Tabs items={CUERPO_TABS} active="/cuerpo/antropometria" />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Sumatorio 6 pliegues" value={fmt(latest?.d.sum6)} unit="mm" hint={delta((r) => r.d.sum6)} />
-        <Stat label="Tejido muscular" value={fmt(latest?.muscle_tissue_kg, 2)} unit="kg"
-          hint={latest?.d.musclePct != null ? `${fmt(latest.d.musclePct)}% · ${delta((r) => r.muscle_tissue_kg, 2)}` : delta((r) => r.muscle_tissue_kg, 2)} />
-        <Stat label="Tejido adiposo" value={fmt(latest?.adipose_tissue_kg, 2)} unit="kg"
-          hint={latest?.d.adiposePct != null ? `${fmt(latest.d.adiposePct)}% · ${delta((r) => r.adipose_tissue_kg, 2)}` : delta((r) => r.adipose_tissue_kg, 2)} />
-        <Stat label="Índice adiposo muscular" value={fmt(latest?.d.adiposeMuscleIndex, 2)}
-          hint={`Menor = más eficiente · ${delta((r) => r.d.adiposeMuscleIndex, 2)}`} />
+      {rows.length > 1 && (
+        <form className="mb-4 flex flex-wrap items-end gap-2 text-sm" action="/cuerpo/antropometria">
+          <label className="block"><span className="mb-1 block text-xs text-muted">Comparar</span>
+            <select name="a" defaultValue={latest?.id} className="input">{[...rows].reverse().map((r) => <option key={r.id} value={r.id}>{shortDate(r.date)}</option>)}</select>
+          </label>
+          <label className="block"><span className="mb-1 block text-xs text-muted">contra</span>
+            <select name="b" defaultValue={prev?.id} className="input">{[...rows].reverse().map((r) => <option key={r.id} value={r.id}>{shortDate(r.date)}</option>)}</select>
+          </label>
+          <button className="btn-ghost text-accent">Comparar</button>
+        </form>
+      )}
+
+      <div className="mb-3 grid gap-3 lg:grid-cols-3">
+        <Card className="lg:col-span-1">
+          <p className="text-xs uppercase tracking-wide text-muted">★ Suma de 6 pliegues</p>
+          <p className="mt-2 text-4xl font-semibold tabular-nums">{fmt(latest?.d.sum6)}<span className="ml-1 text-base font-normal text-muted">mm</span></p>
+          {latest && prev && latest.d.sum6 !== null && prev.d.sum6 !== null && (
+            <p className={`mt-1 text-sm tabular-nums ${latest.d.sum6 < prev.d.sum6 ? "text-good" : latest.d.sum6 > prev.d.sum6 ? "text-warn" : "text-muted"}`}>
+              {fmtDelta(latest.d.sum6 - prev.d.sum6)} mm vs. {shortDate(prev.date)}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-muted">La medida más confiable de cuánta grasa tenés: es directa (no depende de fórmulas ni del agua). Menos = menos grasa.</p>
+        </Card>
+        <Card title="Suma de 6 pliegues por estudio (mm)" className="lg:col-span-2">
+          <TrendChart data={series((r) => r.d.sum6)} unit="mm" height={180} pointLabel="Cada estudio" />
+        </Card>
       </div>
 
-      <div className="mb-6 grid gap-3 lg:grid-cols-3">
-        <Card title="Sumatorio de 6 pliegues (mm)"><TrendChart data={series((r) => r.d.sum6)} unit="mm" height={180} /></Card>
-        <Card title="Tejido muscular (kg)"><TrendChart data={series((r) => r.muscle_tissue_kg)} unit="kg" decimals={2} height={180} /></Card>
-        <Card title="Índice adiposo muscular"><TrendChart data={series((r) => r.d.adiposeMuscleIndex)} unit="" decimals={2} height={180} /></Card>
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Peso" value={fmt(latest?.weight_kg)} unit="kg" hint={delta((r) => r.weight_kg)} />
+        <Stat label="Masa grasa" value={fmt(latest?.fat_mass_kg, 2)} unit="kg"
+          hint={latest?.d.fatPct != null ? `${fmt(latest.d.fatPct)} % · ${delta((r) => r.fat_mass_kg, 2)}` : delta((r) => r.fat_mass_kg, 2)} />
+        <Stat label="Tejido adiposo (Kerr)" value={fmt(latest?.adipose_tissue_kg, 2)} unit="kg"
+          hint={latest?.d.adiposePct != null ? `${fmt(latest.d.adiposePct)} % · ${delta((r) => r.adipose_tissue_kg, 2)}` : delta((r) => r.adipose_tissue_kg, 2)} />
+        <Stat label="Masa muscular" value={fmt(latest?.muscle_tissue_kg, 2)} unit="kg"
+          hint={latest?.d.musclePct != null ? `${fmt(latest.d.musclePct)} % · ${delta((r) => r.muscle_tissue_kg, 2)}` : delta((r) => r.muscle_tissue_kg, 2)} />
       </div>
+
+      {waistBad && (
+        <p className="mb-6 rounded-lg bg-foreground/5 px-3 py-2 text-sm text-muted">
+          <span aria-hidden>⚑ </span>Cintura: revisar medición. Cambió {fmtDelta(latest!.g_waist !== null && prev!.g_waist !== null ? latest!.g_waist - prev!.g_waist : null)} cm
+          pero los pliegues no acompañan, así que probablemente sea un tema de cómo se midió. No se cuenta como progreso ni como alerta.
+        </p>
+      )}
 
       <Card title="Comparativo de estudios" className="mb-6">
         {rows.length === 0 ? (
@@ -119,7 +159,7 @@ export default async function AntropometriaPage() {
                       <span className={i === 0 ? "text-foreground" : ""}>{shortDate(r.date)}</span>
                     </th>
                   ))}
-                  {prev && <th className="py-2 pr-4 text-right font-normal">Diferencia</th>}
+                  {prev && latest && <th className="py-2 pr-4 text-right font-normal">Δ {shortDate(prev.date)} → {shortDate(latest.date)}</th>}
                   <th className="py-2 text-right font-normal">Rango saludable</th>
                 </tr>
               </thead>
@@ -131,10 +171,17 @@ export default async function AntropometriaPage() {
                     return (
                       <tr key={ln.label} className="border-t border-line">
                         <td className={`sticky left-0 bg-panel py-1.5 pr-4 ${ln.strong ? "font-medium" : "text-muted"}`}>{ln.label}</td>
-                        {cols.map((r, i) => (
-                          <td key={r.id} className={`py-1.5 pr-4 text-right ${ln.strong || i === 0 ? "font-medium" : "text-muted"}`}>{fmt(ln.get(r), ln.dec)}</td>
+                        {cols.map((r) => (
+                          <td key={r.id} className={`py-1.5 pr-4 text-right ${flagged(ln, r) ? "text-muted" : ln.strong || r.id === latest?.id ? "font-medium" : "text-muted"}`}
+                            title={flagged(ln, r) ? "Revisar medición: la cintura cambió y los pliegues no acompañan" : undefined}>
+                            {fmt(ln.get(r), ln.dec)}{flagged(ln, r) && <span className="ml-1 text-xs">⚑</span>}
+                          </td>
                         ))}
-                        {prev && <td className="py-1.5 pr-4 text-right text-muted">{a !== null && b !== null ? fmtDelta(a - b, ln.dec) : "—"}</td>}
+                        {prev && latest && (
+                          <td className="py-1.5 pr-4 text-right text-muted">
+                            {ln.waist && waistBad ? <span className="text-xs">revisar medición</span> : a !== null && b !== null ? fmtDelta(a - b, ln.dec) : "—"}
+                          </td>
+                        )}
                         <td className="py-1.5 text-right text-muted">{ln.ref ?? ""}</td>
                       </tr>
                     );
@@ -156,7 +203,8 @@ export default async function AntropometriaPage() {
             </table>
             <p className="mt-3 text-xs text-muted">
               * El IMC no distingue músculo de grasa: en deportistas con mucha masa muscular suele marcar &quot;sobrepeso&quot; sin que lo sea.
-              Los porcentajes y los índices se calculan solos a partir de las medidas, con las mismas fórmulas del informe ISAK.
+              Los porcentajes y los índices se calculan solos a partir de las medidas, con las mismas fórmulas del informe ISAK
+              (% = kg ÷ peso × 100). ⚑ = cintura para revisar: cambió mucho sin que cambien los pliegues.
             </p>
           </div>
         )}

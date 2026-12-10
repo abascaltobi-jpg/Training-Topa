@@ -46,7 +46,12 @@ function SidebarView({ pathname }: { pathname: string }) {
           );
         })}
       </nav>
-      <div className="mt-auto px-1"><ThemeToggle /></div>
+      <div className="mt-auto px-1">
+        <Link href="/ajustes" className={`btn-ghost block w-full text-left ${pathname.startsWith("/ajustes") ? "text-accent" : ""}`}>
+          <span aria-hidden className="mr-1.5">⚙</span>Ajustes y respaldo
+        </Link>
+        <ThemeToggle />
+      </div>
       <form action={signOut} className="px-1">
         <button className="btn-ghost w-full text-left">Cerrar sesión</button>
       </form>
@@ -87,6 +92,7 @@ export function MobileTopBar() {
         <span className="font-semibold tracking-tight">Training Topa</span>
       </Link>
       <div className="flex items-center">
+        <Link href="/ajustes" className="btn-ghost" aria-label="Ajustes y respaldo" title="Ajustes y respaldo">⚙</Link>
         <ThemeToggle compact />
         <form action={signOut}>
           <button className="btn-ghost">Salir</button>

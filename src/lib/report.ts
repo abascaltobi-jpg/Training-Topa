@@ -1,6 +1,7 @@
 // Informe semanal (lunes a domingo): entrenamiento, gimnasio, comida, cuerpo y recuperación,
 // comparado con la semana anterior, con conclusiones automáticas y lo que viene.
 // La misma función la usan la pantalla /informe y el entrenador de Claude.
+import { dailyWeights, nutritionContext } from "./nutrition";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, fmt, toNum } from "./format";
 import { exerciseHistory, loadGym } from "./gym";
@@ -8,7 +9,7 @@ import { acwrZone, formZone, loadActivities, loadSeries } from "./load";
 import { GROUPS, muscleWeeks } from "./muscleWeek";
 import { DAY_KINDS, daysBetween, loadPlan, phaseOn, routineFor, weekdayOf } from "./plan";
 import { loadRecovery, type Day } from "./recovery";
-import { sportLabel } from "./training";
+import { isLegSport, sportLabel } from "./training";
 
 export type Note = { level: "ok" | "warn" | "bad"; text: string };
 const avg = (xs: (number | null | undefined)[]) => {
@@ -21,12 +22,13 @@ const WD = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 export async function weeklyReport(sb: SupabaseClient, start: string, today: string) {
   const end = addDays(start, 6), prevStart = addDays(start, -7), prevEnd = addDays(start, -1);
   const upTo = end < today ? end : today; // si la semana está en curso, hasta hoy
-  const [acts, gym, plan, rec, { data: meals }, { data: targets }, { data: weighs }] = await Promise.all([
+  const [acts, gym, plan, rec, { data: meals }, { data: weighs }, { data: isak }] = await Promise.all([
     loadActivities(sb), loadGym(sb), loadPlan(sb), loadRecovery(sb, addDays(prevStart, -35)),
     sb.from("meals").select("eaten_on, kcal, protein_g, carbs_g, fat_g").gte("eaten_on", prevStart).lte("eaten_on", end),
-    sb.from("nutrition_targets").select("weekday, kcal, protein_g, carbs_g, fat_g"),
-    sb.from("weigh_ins").select("measured_on, weight_kg, body_fat_pct").gte("measured_on", addDays(prevStart, -7)).lte("measured_on", end).order("measured_on"),
+    sb.from("weigh_ins").select("measured_on, measured_at, created_at, weight_kg").gte("measured_on", addDays(prevStart, -7)).lte("measured_on", end).order("measured_on"),
+    sb.from("anthropometry").select("measured_on, sum_6_skinfolds").lte("measured_on", end).order("measured_on", { ascending: false }).limit(1),
   ]);
+  const nut = await nutritionContext(sb, today, plan.week);
 
   // ── Entrenamiento ──
   const series = loadSeries(acts, upTo);
@@ -66,7 +68,10 @@ export async function weeklyReport(sb: SupabaseClient, start: string, today: str
   const gymPart = {
     sesiones: gSessions.length, planificadas: plannedGym,
     rutinas: gSessions.map((s) => `${WD[weekdayOf(s.date)]}: ${routineFor(s, plan.routines)?.routine.name ?? s.name}`),
-    series: gSessions.reduce((n, s) => n + s.sets.length, 0),
+    series: gSessions.reduce((n, s) => n + s.sets.filter((x) => !x.warmup).length, 0),
+    calentamiento: gSessions.reduce((n, s) => n + s.sets.filter((x) => x.warmup).length, 0),
+    sinMapear: mw.unmapped,
+    deportesDePierna: wActs.filter((a) => isLegSport(a.sport)).map((a) => ({ deporte: sportLabel(a.sport), minutos: Math.round(a.minutes) })),
     porGrupo: GROUPS.map((g) => ({ grupo: g.label, zona: g.zone, series: mw.groups[g.key].sets })),
     records: records.sort((a, b) => b.ahora / b.antes - a.ahora / a.antes),
   };
@@ -82,27 +87,29 @@ export async function weeklyReport(sb: SupabaseClient, start: string, today: str
     return m;
   };
   const wDays = dayTot(start, end), pDays = dayTot(prevStart, prevEnd);
-  const tgt = (d: string) => (targets ?? []).find((t) => t.weekday === weekdayOf(d));
+  const tgt = (d: string) => nut.forDate(d);
   const logged = [...wDays.entries()];
-  const protOk = logged.filter(([d, v]) => { const t = toNum(tgt(d)?.protein_g); return t ? v.p >= t * 0.9 : false; }).length;
-  const kcalOk = logged.filter(([d, v]) => { const t = toNum(tgt(d)?.kcal); return t ? Math.abs(v.kcal - t) <= t * 0.1 : false; }).length;
+  const protOk = logged.filter(([d, v]) => v.p >= tgt(d).p * 0.9).length;
+  const kcalOk = logged.filter(([d, v]) => Math.abs(v.kcal - tgt(d).kcal) <= tgt(d).kcal * 0.1).length;
   const food = {
     diasCargados: logged.length, diasSemana: daysBetween(start, upTo) + 1,
     kcal: avg(logged.map(([, v]) => v.kcal)), grasas: avg(logged.map(([, v]) => v.f)), carbos: avg(logged.map(([, v]) => v.c)), proteinas: avg(logged.map(([, v]) => v.p)),
     objetivo: {
-      kcal: avg(logged.map(([d]) => toNum(tgt(d)?.kcal))), grasas: avg(logged.map(([d]) => toNum(tgt(d)?.fat_g))),
-      carbos: avg(logged.map(([d]) => toNum(tgt(d)?.carbs_g))), proteinas: avg(logged.map(([d]) => toNum(tgt(d)?.protein_g))),
+      kcal: avg(logged.map(([d]) => tgt(d).kcal)), grasas: avg(logged.map(([d]) => tgt(d).f)),
+      carbos: avg(logged.map(([d]) => tgt(d).c)), proteinas: avg(logged.map(([d]) => tgt(d).p)),
+      diasEntreno: logged.filter(([d]) => tgt(d).kind === "entreno").length, diasDescanso: logged.filter(([d]) => tgt(d).kind === "descanso").length,
     },
     diasProteinaOk: protOk, diasKcalEnRango: kcalOk,
     kcalAnterior: avg([...pDays.values()].map((v) => v.kcal)), proteinasAnterior: avg([...pDays.values()].map((v) => v.p)),
   };
 
   // ── Cuerpo ──
-  const w = (weighs ?? []).map((r) => ({ date: r.measured_on as string, kg: toNum(r.weight_kg)!, bf: toNum(r.body_fat_pct) }));
+  // Un pesaje por día (el primero de la mañana). El % de grasa de la balanza no se usa: la composición sale del ISAK.
+  const w = dailyWeights(weighs ?? []).map((r) => ({ date: r.measured_on as string, kg: toNum(r.weight_kg)! }));
   const wWeek = w.filter((x) => inWeek(x.date, start, end)), wPrev = w.filter((x) => inWeek(x.date, prevStart, prevEnd));
   const body = {
     pesajes: wWeek.length, promedio: avg(wWeek.map((x) => x.kg)), promedioAnterior: avg(wPrev.map((x) => x.kg)),
-    grasa: [...wWeek].reverse().find((x) => x.bf != null)?.bf ?? null,
+    isak: isak?.[0] ? { fecha: isak[0].measured_on as string, sumaPliegues: toNum(isak[0].sum_6_skinfolds) } : null,
   };
 
   // ── Recuperación ──
@@ -139,7 +146,13 @@ export async function weeklyReport(sb: SupabaseClient, start: string, today: str
   const low = gymPart.porGrupo.filter((g) => g.zona !== "pierna" && g.series < 10);
   if (gymPart.sesiones && low.length) notes.push({ level: "warn", text: `Por debajo de 10 series: ${low.map((g) => `${g.grupo.toLowerCase()} (${fmt(g.series, g.series % 1 ? 1 : 0)})`).join(", ")}.` });
   const legs = gymPart.porGrupo.filter((g) => g.grupo === "Cuádriceps" || g.grupo === "Isquios").reduce((s, g) => s + g.series, 0);
-  if (legs === 0) notes.push({ level: "bad", text: "Pierna en 0 series esta semana." });
+  if (legs === 0) {
+    const ls = gymPart.deportesDePierna;
+    notes.push(ls.length
+      ? { level: "ok", text: `Pierna: sin series de gym, pero ${ls.map((x) => `${x.deporte.toLowerCase()} ${x.minutos} min`).join(", ")} cuenta como estímulo de pierna.` }
+      : { level: "bad", text: "Pierna en 0 series esta semana." });
+  }
+  if (gymPart.sinMapear > 0) notes.push({ level: "warn", text: `${fmt(gymPart.sinMapear, 0)} series de ejercicios sin mapear no se contaron por músculo: completalos en Ajustes.` });
   if (gymPart.records.length) notes.push({ level: "ok", text: `Récords de fuerza: ${gymPart.records.map((x) => x.ejercicio).join(", ")}.` });
   if (food.diasCargados === 0) notes.push({ level: "warn", text: "No hay comidas cargadas esta semana: sin eso no se puede evaluar la dieta." });
   else {

@@ -23,7 +23,8 @@ export function WeightProjection({ p, today, target, targetLabel, raw }: {
       </p>
       <p className="mt-1 text-xs text-muted tabular-nums">
         {losing ? `Ese ritmo equivale a un déficit de unas ${nf(p.deficit, 0)} kcal por día.` : "Por ahora el peso no viene bajando: no hay déficit visible."}
-        {p.fatEnd != null && p.fatNow != null && ` Grasa estimada: de ${nf(p.fatNow)} % a ~${nf(p.fatEnd)} % (suponiendo que 3/4 de lo que bajás es grasa).`}
+        {p.isak && ` Desde tu ISAK del ${dm(ts(p.isak.date))}: masa grasa de ${nf(p.isak.fatKg)} kg (${nf(p.isak.fatPct)} %) a ~${nf(p.isak.fatKgEnd)} kg (${nf(p.isak.fatPctEnd)} %)${p.isak.sum6 != null && p.isak.sum6End != null ? `; suma de 6 pliegues de ${nf(p.isak.sum6)} a ~${nf(p.isak.sum6End)} mm` : ""} (estimado: 3/4 de lo que bajás es grasa).`}
+        {!p.isak && " Sin estudio ISAK cargado: no hay proyección de composición."}
       </p>
       <div className="mt-3" style={{ height: 180 }} role="img" aria-label="Proyección de peso">
         <ResponsiveContainer width="100%" height="100%">

@@ -46,3 +46,15 @@ export function toNum(v: unknown): number | null {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
+
+/** Día de comida: lo que comés hasta las 4 de la mañana cuenta para el día anterior. */
+export function foodDayISO(): string {
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  const today = todayISO();
+  return h < 4 ? addDays(today, -1) : today;
+}
+
+/** Hora actual en Argentina, "HH:MM". */
+export function nowTimeAR(): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+}

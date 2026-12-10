@@ -41,7 +41,7 @@ function SubmitButton({ label }: { label: string }) {
 export function Field({
   name, label, unit, type = "decimal", required, defaultValue, placeholder, className = "",
 }: {
-  name: string; label: string; unit?: string; type?: "decimal" | "text" | "date";
+  name: string; label: string; unit?: string; type?: "decimal" | "text" | "date" | "time";
   required?: boolean; defaultValue?: string; placeholder?: string; className?: string;
 }) {
   return (
@@ -51,7 +51,7 @@ export function Field({
       </span>
       <input
         name={name}
-        type={type === "date" ? "date" : "text"}
+        type={type === "date" || type === "time" ? type : "text"}
         inputMode={type === "decimal" ? "decimal" : undefined}
         pattern={type === "decimal" ? "[0-9]+([.,][0-9]+)?" : undefined}
         required={required}

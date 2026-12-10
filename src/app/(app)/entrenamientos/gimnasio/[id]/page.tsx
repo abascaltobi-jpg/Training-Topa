@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fmt, longDate } from "@/lib/format";
-import { MUSCLE_ES, UNKNOWN, e1rm, loadGym, setsByMuscle, exercisesByMuscle, type GymSet } from "@/lib/gym";
+import { MUSCLE_ES, UNKNOWN, e1rm, e1rmAny, loadGym, setsByMuscle, exercisesByMuscle, type GymSet } from "@/lib/gym";
 import { BodyMap } from "@/components/BodyMap";
 import { fmtDuration } from "@/lib/training";
 import { Card, PageHeader, Stat } from "@/components/ui";
@@ -87,7 +87,7 @@ export default async function SesionPage(props: PageProps<"/entrenamientos/gimna
                       {catalog.label(name)}
                     </Link>
                   )}
-                  <p className="text-xs text-muted">{catalog.muscles(name, sets[0].category).map((m) => MUSCLE_ES[m] ?? m).join(", ") || "Sin grupo muscular"}</p>
+                  <p className="text-xs text-muted">{catalog.muscles(name, sets[0].category).map((m) => MUSCLE_ES[m] ?? m).join(", ") || <>Sin mapear · <Link href="/ajustes" className="text-accent hover:underline">completar</Link></>}</p>
                 </div>
                 {isPR && <span className="shrink-0 rounded-full bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent">Récord de 1RM</span>}
               </div>
@@ -104,12 +104,13 @@ export default async function SesionPage(props: PageProps<"/entrenamientos/gimna
                 <tbody>
                   {sets.map((x, i) => {
                     const e = e1rm(x.weight, x.reps);
+                    const ea = !e ? e1rmAny(x.weight, x.reps) : null;
                     return (
-                      <tr key={x.index} className="border-t border-line">
-                        <td className="py-1.5 pr-3 text-muted">{i + 1}</td>
+                      <tr key={x.index} className={`border-t border-line ${x.warmup ? "text-muted" : ""}`}>
+                        <td className="py-1.5 pr-3 text-muted">{i + 1}{x.warmup && <span className="ml-1.5 rounded bg-foreground/5 px-1.5 py-0.5 text-[10px]" title="Menos del 60 % del peso más alto: no suma al volumen">calentamiento</span>}</td>
                         <td className="py-1.5 pr-3 text-right">{x.weight ? kg(x.weight) : x.weight === 0 ? "Peso corporal" : "—"}</td>
                         <td className="py-1.5 pr-3 text-right">{x.reps || "—"}</td>
-                        <td className={`py-1.5 pr-3 text-right ${isPR && e === best ? "text-accent" : ""}`}>{e ? fmt(e, 1) : "—"}</td>
+                        <td className={`py-1.5 pr-3 text-right ${isPR && e === best ? "text-accent" : ""}`}>{e ? fmt(e, 1) : ea ? <span title="Más de 12 repeticiones: aproximado">{fmt(ea.value, 1)} <span className="text-[10px] text-muted">aprox</span></span> : "—"}</td>
                         <td className="py-1.5 text-right text-muted">{x.duration ? `${Math.round(x.duration)} s` : "—"}</td>
                       </tr>
                     );

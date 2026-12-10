@@ -15,8 +15,8 @@ export function Tabs({ items, active }: { items: { href: string; label: string }
 }
 
 export const CUERPO_TABS = [
-  { href: "/cuerpo", label: "Pesajes" },
-  { href: "/cuerpo/antropometria", label: "Antropometría" },
+  { href: "/cuerpo", label: "Balanza" },
+  { href: "/cuerpo/antropometria", label: "ISAK" },
   { href: "/cuerpo/recuperacion", label: "Recuperación" },
   { href: "/cuerpo/fotos", label: "Fotos" },
 ];
@@ -30,7 +30,7 @@ export const ENTRENAMIENTOS_TABS = [
 
 export const ALIMENTACION_TABS = [
   { href: "/alimentacion", label: "Diario" },
-  { href: "/alimentacion/objetivos", label: "Objetivos por día" },
+  { href: "/alimentacion/objetivos", label: "Objetivos" },
 ];
 
 /** Selector de rango de tiempo para los gráficos. */

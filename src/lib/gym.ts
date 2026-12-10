@@ -28,16 +28,6 @@ const GARMIN_ALIAS: Record<string, string> = {
   PLANK: "Plank", SIDE_PLANK: "Side Plank", RUSSIAN_TWIST: "Russian Twist",
 };
 
-/** Músculos (en inglés, como los da Strava) para nombres de Garmin que no están en el catálogo. */
-const GARMIN_CATEGORY_MUSCLES: Record<string, string[]> = {
-  PUSH_UP: ["Chest", "Triceps", "Shoulders"], CRUNCH: ["Abdominals"], LEG_RAISE: ["Abdominals"],
-  SIT_UP: ["Abdominals"], PLANK: ["Abdominals"], CALF_RAISE: ["Calves"], LEG_CURL: ["Hamstrings"],
-  HYPEREXTENSION: ["Lower Back", "Glutes", "Hamstrings"], SHOULDER_PRESS: ["Shoulders", "Triceps"],
-  LATERAL_RAISE: ["Shoulders"], PULL_UP: ["Lats", "Biceps"], ROW: ["Lats", "Biceps"], CURL: ["Biceps"],
-  TRICEPS_EXTENSION: ["Triceps"], BENCH_PRESS: ["Chest", "Triceps", "Shoulders"], SQUAT: ["Quadriceps", "Glutes", "Hamstrings"],
-  DEADLIFT: ["Hamstrings", "Glutes", "Lower Back"], LUNGE: ["Quadriceps", "Glutes", "Hamstrings"],
-};
-
 export const MUSCLE_ES: Record<string, string> = {
   Chest: "Pecho", Lats: "Dorsales", Trapezius: "Trapecio", Shoulders: "Hombros", Biceps: "Bíceps",
   Triceps: "Tríceps", Forearms: "Antebrazos", Abdominals: "Abdominales", "Lower Back": "Lumbares",
@@ -48,10 +38,14 @@ export const MUSCLE_ES: Record<string, string> = {
 export const MUSCLE_ORDER = Object.keys(MUSCLE_ES);
 
 export type CatalogRow = { name: string; name_es: string | null; muscle_groups: string[] };
+/** Ejercicio que vos mapeaste a mano: o es igual a uno del catálogo, o tiene sus propios músculos. */
+export type MappingRow = { source_name: string; catalog_name: string | null; name_es: string | null; muscle_groups: string[] | null };
 
 export type GymSet = {
   index: number; exercise: string; category: string | null;
   reps: number | null; weight: number | null; duration: number | null;
+  /** Serie de calentamiento: menos del 60 % del peso de la serie más pesada de ese ejercicio ese día. No suma volumen. */
+  warmup?: boolean;
 };
 export type GymSession = {
   id: number; date: string; time: string; name: string; durationS: number | null;
@@ -76,7 +70,15 @@ export function canonical(name: string | null, category?: string | null): string
 
 export class Catalog {
   private map: Map<string, CatalogRow>;
-  constructor(rows: CatalogRow[]) { this.map = new Map(rows.map((r) => [r.name, r])); }
+  constructor(rows: CatalogRow[], mappings: MappingRow[] = []) {
+    this.map = new Map(rows.map((r) => [r.name, r]));
+    // Los ejercicios mapeados a mano con músculos propios se suman como si fueran del catálogo
+    for (const m of mappings) {
+      if (!m.catalog_name && m.muscle_groups?.length && !this.map.has(m.source_name)) {
+        this.map.set(m.source_name, { name: m.source_name, name_es: m.name_es, muscle_groups: m.muscle_groups });
+      }
+    }
+  }
   /** Todos los ejercicios del catálogo, ordenados por nombre en castellano. */
   options() {
     return [...this.map.values()].filter((r) => r.name !== UNKNOWN)
@@ -91,11 +93,22 @@ export class Catalog {
   repsOnly(name: string) {
     return this.muscles(name)[0] === "Abdominals";
   }
-  muscles(name: string, category?: string | null): string[] {
-    const m = this.map.get(name)?.muscle_groups;
-    if (m && m.length) return m;
-    return (category && GARMIN_CATEGORY_MUSCLES[category]) || [];
+  /** Músculos del ejercicio (el primero es el principal). Si el nombre no está mapeado, no se adivina: lista vacía.
+   *  (El segundo parámetro queda por compatibilidad: ya no se usa la categoría de Garmin, que a veces está mal.) */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  muscles(name: string, _category?: string | null): string[] {
+    return this.map.get(name)?.muscle_groups ?? [];
   }
+  /** ¿Sabemos qué músculos trabaja? (los "sin mapear" se listan en Ajustes para completarlos). */
+  isMapped(name: string) {
+    return name !== UNKNOWN && this.muscles(name).length > 0;
+  }
+}
+
+/** 1RM estimado con Epley aunque pase de 12 repeticiones: en ese caso es aproximado. */
+export function e1rmAny(weight: number | null, reps: number | null): { value: number; approx: boolean } | null {
+  if (!weight || weight <= 0 || !reps || reps <= 0) return null;
+  return { value: reps === 1 ? weight : weight * (1 + reps / 30), approx: reps > 12 };
 }
 
 /** 1RM estimado (fórmula de Epley). Solo es confiable hasta ~12 repeticiones. */
@@ -110,6 +123,7 @@ export function setsByMuscle(sessions: GymSession[], cat: Catalog) {
   const out: Record<string, number> = {};
   let unknown = 0;
   for (const s of sessions) for (const set of s.sets) {
+    if (set.warmup) continue;
     const m = cat.muscles(set.exercise, set.category);
     if (!m.length) { unknown++; continue; }
     m.forEach((g, i) => { out[g] = (out[g] ?? 0) + (i === 0 ? 1 : 0.5); });
@@ -121,6 +135,7 @@ export function setsByMuscle(sessions: GymSession[], cat: Catalog) {
 export function exercisesByMuscle(sessions: GymSession[], cat: Catalog) {
   const out: Record<string, Record<string, number>> = {};
   for (const s of sessions) for (const set of s.sets) {
+    if (set.warmup) continue;
     for (const m of cat.muscles(set.exercise, set.category)) {
       const label = cat.label(set.exercise);
       out[m] ??= {};
@@ -201,9 +216,11 @@ export async function loadGym(supabase: SupabaseClient) {
     .select("id, start_local, name, duration_s, avg_hr, sets_source, strava_activity_id, total_sets, total_reps, total_volume_kg, routine_id")
     .order("start_local", { ascending: false });
 
-  const [{ data: sess }, { data: catRows }] = await Promise.all([
+  const [{ data: sess }, { data: catRows }, { data: maps }] = await Promise.all([
     sq, supabase.from("exercise_catalog").select("name, name_es, muscle_groups"),
+    supabase.from("exercise_mappings").select("source_name, catalog_name, name_es, muscle_groups"),
   ]);
+  const alias = new Map(((maps ?? []) as MappingRow[]).filter((m) => m.catalog_name).map((m) => [m.source_name, m.catalog_name!]));
   const ids = (sess ?? []).map((s) => s.id);
   const setRows = ids.length ? await selectAll<{
     session_id: number; set_index: number; exercise_name: string | null; exercise_category: string | null;
@@ -223,11 +240,12 @@ export async function loadGym(supabase: SupabaseClient) {
   for (const r of setRows) {
     const list = bySession.get(r.session_id) ?? [];
     list.push({
-      index: r.set_index, exercise: canonical(r.exercise_name, r.exercise_category), category: r.exercise_category,
+      index: r.set_index, exercise: ((n) => alias.get(n) ?? n)(canonical(r.exercise_name, r.exercise_category)), category: r.exercise_category,
       reps: r.reps, weight: toNum(r.weight_kg), duration: toNum(r.duration_s),
     });
     bySession.set(r.session_id, list);
   }
+  for (const list of bySession.values()) markWarmups(list);
 
   // Las sesiones de Garmin anteriores a la última importada desde Strava tienen los nombres que adivinó
   // el reloj (muchos mal): suman al volumen, pero no a los récords ni a la progresión.
@@ -240,5 +258,27 @@ export async function loadGym(supabase: SupabaseClient) {
     sets: bySession.get(s.id) ?? [], routineId: s.routine_id ?? null,
     reviewed: s.sets_source === "strava" || String(s.start_local) > lastStrava,
   }));
-  return { sessions, catalog: new Catalog((catRows ?? []) as CatalogRow[]) };
+  return { sessions, catalog: new Catalog((catRows ?? []) as CatalogRow[], (maps ?? []) as MappingRow[]) };
+}
+
+/** Marca como calentamiento las series con peso por debajo del 60 % de la más pesada de ese ejercicio en la sesión. */
+export function markWarmups(sets: GymSet[]) {
+  const top = new Map<string, number>();
+  for (const s of sets) if ((s.weight ?? 0) > (top.get(s.exercise) ?? 0)) top.set(s.exercise, s.weight!);
+  for (const s of sets) {
+    const t = top.get(s.exercise) ?? 0;
+    s.warmup = t > 0 && (s.weight ?? 0) > 0 && s.weight! < t * 0.6;
+  }
+}
+
+/** Ejercicios sin mapear (no sabemos qué músculos trabajan), con cuántas series y la última vez. */
+export function unmappedExercises(sessions: GymSession[], cat: Catalog) {
+  const out = new Map<string, { name: string; sets: number; last: string; category: string | null }>();
+  for (const s of sessions) for (const x of s.sets) {
+    if (cat.isMapped(x.exercise)) continue;
+    const o = out.get(x.exercise) ?? { name: x.exercise, sets: 0, last: s.date, category: x.category };
+    o.sets++; if (s.date > o.last) o.last = s.date;
+    out.set(x.exercise, o);
+  }
+  return [...out.values()].sort((a, b) => b.last.localeCompare(a.last) || b.sets - a.sets);
 }

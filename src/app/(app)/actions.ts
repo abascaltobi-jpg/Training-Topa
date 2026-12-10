@@ -22,6 +22,12 @@ function num(fd: FormData, name: string, label: string, min: number, max: number
   return n;
 }
 
+function time(fd: FormData, name: string) {
+  const v = String(fd.get(name) ?? "").trim();
+  if (!v) return null;
+  if (!/^\d{2}:\d{2}$/.test(v)) throw new InvalidInput("La hora no es válida.");
+  return v;
+}
 function text(fd: FormData, name: string) {
   const v = String(fd.get(name) ?? "").trim();
   return v === "" ? null : v.slice(0, 500);
@@ -54,6 +60,7 @@ export async function addWeighIn(_prev: ActionResult, fd: FormData): Promise<Act
   return run(["/cuerpo", "/"], async () => {
     const row = {
       measured_on: date(fd, "measured_on"),
+      measured_at: time(fd, "measured_at"),
       weight_kg: num(fd, "weight_kg", "Peso", 20, 300, true),
       body_fat_pct: num(fd, "body_fat_pct", "% grasa", 2, 70),
       muscle_pct: num(fd, "muscle_pct", "% músculo", 5, 70),
@@ -106,6 +113,7 @@ export async function addMeal(_prev: ActionResult, fd: FormData): Promise<Action
       protein_g: num(fd, "protein_g", "Proteínas", 0, 1000),
       carbs_g: num(fd, "carbs_g", "Carbohidratos", 0, 2000),
       fat_g: num(fd, "fat_g", "Grasas", 0, 1000),
+      estimated: fd.get("estimated") === "on",
     };
     const supabase = await createClient();
     return supabase.from("meals").insert(row);
@@ -124,20 +132,19 @@ export async function deleteWeighIn(fd: FormData) { await remove("weigh_ins", fd
 export async function deleteAnthropometry(fd: FormData) { await remove("anthropometry", fd, ["/cuerpo/antropometria", "/"]); }
 export async function deleteMeal(fd: FormData) { await remove("meals", fd, ["/alimentacion", "/"]); }
 
-// ───────────── Objetivos de alimentación por día de la semana ─────────────
-export async function saveNutritionTargets(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+// ───────────── Objetivo de alimentación por tipo de día (entreno / descanso) ─────────────
+export async function saveNutritionPlan(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
   return run(["/alimentacion", "/alimentacion/objetivos", "/"], async () => {
-    const rows = [0, 1, 2, 3, 4, 5, 6].map((wd) => ({
-      weekday: wd,
-      day_label: text(fd, `label_${wd}`),
-      kcal: num(fd, `kcal_${wd}`, "Calorías", 0, 10000),
-      protein_g: num(fd, `protein_${wd}`, "Proteínas", 0, 1000),
-      carbs_g: num(fd, `carbs_${wd}`, "Carbohidratos", 0, 2000),
-      fat_g: num(fd, `fat_${wd}`, "Grasas", 0, 1000),
+    const row = {
+      kcal_train: Math.round(num(fd, "kcal_train", "Calorías de día de entreno", 800, 6000, true)!),
+      kcal_rest: Math.round(num(fd, "kcal_rest", "Calorías de día de descanso", 800, 6000, true)!),
+      protein_g_per_kg: num(fd, "protein_g_per_kg", "Proteínas por kg", 0.8, 3.5, true),
+      fat_g: Math.round(num(fd, "fat_g", "Grasas", 20, 250, true)!),
+      fat_min_g_per_kg: num(fd, "fat_min_g_per_kg", "Piso de grasas por kg", 0.3, 2, true),
       updated_at: new Date().toISOString(),
-    }));
+    };
     const supabase = await createClient();
-    return supabase.from("nutrition_targets").upsert(rows, { onConflict: "user_id,weekday" });
+    return supabase.from("nutrition_plan").upsert(row, { onConflict: "user_id" });
   });
 }
 

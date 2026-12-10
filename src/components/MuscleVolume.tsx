@@ -37,6 +37,8 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
   const shortUpper = rows.filter((r) => r.zone !== "pierna" && r.sets < LOW);
   const legs = rows.filter((r) => r.zone === "pierna" && r.key !== "gemelos").reduce((s, r) => s + r.sets, 0);
   const current = wi === weeks.length - 1;
+  const sports = week.sports ?? [];
+  const sportMin = sports.reduce((s, x) => s + x.minutes, 0);
 
   return (
     <div>
@@ -50,7 +52,7 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
         <span className="ml-auto text-xs text-muted">desde el {shortDate(week.start)}</span>
       </div>
 
-      {empty ? (
+      {empty && !sportMin ? (
         <p className="rounded-lg border border-dashed border-line px-3 py-6 text-center text-sm text-muted">Sin sesiones de gym {current ? "esta semana" : "esa semana"}.</p>
       ) : (
         <ul className="space-y-1">
@@ -72,8 +74,8 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
                   <span className="w-[4.5rem] shrink-0 text-right tabular-nums">
                     <span className="font-medium">{n(r.sets)}</span> <span className="text-xs text-muted">series</span>
                   </span>
-                  <span className={`w-4 shrink-0 text-center text-xs ${r.sets === 0 && r.zone === "pierna" ? "text-bad" : st.text}`} title={st.label}>
-                    {r.sets === 0 && r.zone === "pierna" ? "■" : st.icon}
+                  <span className={`w-4 shrink-0 text-center text-xs ${r.sets === 0 && r.zone === "pierna" && !sportMin ? "text-bad" : st.text}`} title={st.label}>
+                    {r.sets === 0 && r.zone === "pierna" && !sportMin ? "■" : st.icon}
                   </span>
                   <Spark values={r.hist} max={max} />
                 </button>
@@ -98,16 +100,19 @@ export function MuscleVolume({ weeks, priority = true }: { weeks: MuscleWeek[]; 
         <span>Barritas: últimas 4 semanas · tocá un músculo para ver los ejercicios</span>
       </div>
 
-      {!empty && (
+      {(!empty || sportMin > 0) && (
         <div className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
           {shortUpper.length === 0 ? (
             <p className="text-good">✓ Tren superior y abs: todos en 10 series o más.</p>
           ) : (
             <p className="text-warn">▲ {current ? "Todavía por" : "Quedaron por"} debajo de 10: {shortUpper.map((r) => `${r.label.toLowerCase()} (${n(r.sets)})`).join(", ")}.</p>
           )}
-          {legs === 0
-            ? <p className="text-bad">■ Pierna en 0 {current ? "esta semana: sumale aunque sea una sesión corta" : "esa semana"}.</p>
-            : <p className="text-good">✓ Pierna: {n(legs)} series (cuádriceps + isquios).</p>}
+          {legs > 0 && <p className="text-good">✓ Pierna: {n(legs)} series (cuádriceps + isquios){sportMin ? `, más ${sports.map((s) => `${s.name.toLowerCase()} ${Math.round(s.minutes)} min`).join(", ")}` : ""}.</p>}
+          {legs === 0 && sportMin > 0 && <p className="text-good">✓ Pierna: sin series de gym, pero {sports.map((s) => `${s.name.toLowerCase()} ${Math.round(s.minutes)} min`).join(", ")} cuenta como estímulo de pierna y cardio.</p>}
+          {legs === 0 && !sportMin && <p className="text-bad">■ Pierna en 0 {current ? "esta semana: sumale aunque sea una sesión corta" : "esa semana"}.</p>}
+          {week.unmapped > 0 && (
+            <p className="text-muted"><span aria-hidden>●</span> {n(week.unmapped)} series de ejercicios sin mapear no suman a ningún músculo. <a href="/ajustes" className="text-accent hover:underline">Completarlos</a></p>
+          )}
         </div>
       )}
     </div>
