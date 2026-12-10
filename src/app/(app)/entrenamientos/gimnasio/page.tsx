@@ -18,7 +18,8 @@ export const metadata: Metadata = { title: "Gimnasio" };
 
 const exerciseHref = (name: string) => `/entrenamientos/gimnasio/ejercicio?nombre=${encodeURIComponent(name)}`;
 
-export default async function GimnasioPage() {
+export default async function GimnasioPage(props: PageProps<"/entrenamientos/gimnasio">) {
+  const sp = await props.searchParams;
   const supabase = await createClient();
   const [gLast, gRun] = await Promise.all([lastGarminData(supabase), lastGarminRun()]);
   const garmin = <div className="mb-4"><GarminSync lastData={gLast} run={gRun} configured={garminSyncConfigured()} /></div>;
@@ -50,8 +51,32 @@ export default async function GimnasioPage() {
     .filter((r) => r.now > 0 || r.avg > 0);
   const scale = Math.max(20, ...muscles.map((r) => Math.max(r.now, r.avg)));
 
+
   const exercises = summarizeExercises(sessions, addDays(today, -28), catalog)
     .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || b.sessions - a.sessions);
+
+  // Filtro por músculo (?musculo=Chest): lo eligen el dibujo o la lista; filtra ejercicios y sesiones.
+  const sel = typeof sp.musculo === "string" && MUSCLE_ORDER.includes(sp.musculo) ? sp.musculo : null;
+  const selName = sel ? MUSCLE_ES[sel] ?? sel : null;
+  const works = (name: string) => {
+    if (!sel) return null;
+    const ms = catalog.muscles(name);
+    const i = ms.findIndex((m) => m === sel || (sel === "Glutes" && m === "Abductors"));
+    return i < 0 ? null : i === 0 ? "principal" : "secundario";
+  };
+  const shownExercises = sel ? exercises.filter((e) => works(e.name)).sort((a, b) => (works(a.name) === works(b.name) ? 0 : works(a.name) === "principal" ? -1 : 1)) : exercises;
+  const shownSessions = sel ? sessions.filter((s) => s.sets.some((x) => !x.warmup && works(x.exercise))) : sessions;
+  const selWeeks = sel ? weeks.map((w) => ({
+    date: w,
+    value: setsByMuscle(inWeek(w), catalog).byMuscle[sel] ?? 0,
+  })) : [];
+  const base = "/entrenamientos/gimnasio";
+  const filterNote = sel && (
+    <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+      <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-accent">Filtrado: {selName}</span>
+      <Link href={`${base}#musculos`} scroll={false} className="text-xs text-muted hover:text-accent">✕ ver todos</Link>
+    </p>
+  );
 
   if (!sessions.length) {
     return (
@@ -86,16 +111,28 @@ export default async function GimnasioPage() {
         </Card>
       </div>
 
-      <Card title="Músculos trabajados · últimos 7 días" className="mb-6">
+      <div id="musculos" className="scroll-mt-4" />
+      <Card title={sel ? `Músculos trabajados · últimos 7 días · ${selName}` : "Músculos trabajados · últimos 7 días"} className="mb-6">
         {muscles.length === 0 ? (
           <p className="text-sm text-muted">Sin series en las últimas 5 semanas.</p>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
-          <BodyMap values={now.byMuscle} exercises={exercisesByMuscle(last7, catalog)} thresholds={[5, 10]} caption="Series por músculo en los últimos 7 días" />
+          <BodyMap values={now.byMuscle} exercises={exercisesByMuscle(last7, catalog)} thresholds={[5, 10]} caption="Series por músculo en los últimos 7 días"
+            selected={sel} linkBase={base} />
           <div>
-            <ul className="space-y-2.5">
+            {sel && (
+              <div className="mb-4 rounded-lg border border-line p-3">
+                <p className="mb-1 text-sm font-medium">{selName}: series por semana · últimas 12 semanas</p>
+                <TrendChart data={selWeeks} unit="series" decimals={1} kind="bar" period="week" height={140} />
+              </div>
+            )}
+            <p className="mb-2 text-xs text-muted">Tocá un músculo para filtrar la pantalla{sel ? "; tocalo de nuevo para ver todos" : ""}.</p>
+            <ul className="space-y-1">
               {muscles.map((r) => (
-                <li key={r.m} className="grid grid-cols-[7.5rem_1fr_6.5rem] items-center gap-3 text-sm">
+                <li key={r.m} className={`transition-opacity ${sel && sel !== r.m ? "opacity-40 hover:opacity-80" : ""}`}>
+                <Link href={sel === r.m ? `${base}#musculos` : `${base}?musculo=${encodeURIComponent(r.m)}#musculos`} scroll={false}
+                  aria-current={sel === r.m ? "true" : undefined}
+                  className={`-mx-2 grid grid-cols-[7.5rem_1fr_6.5rem] items-center gap-3 rounded-lg px-2 py-1 text-sm hover:bg-foreground/5 ${sel === r.m ? "bg-foreground/5 font-medium ring-1 ring-foreground/30" : ""}`}>
                   <span>{MUSCLE_ES[r.m]}</span>
                   <div className="relative h-3 rounded-full bg-foreground/5">
                     {/* zona de referencia 10–20 series semanales */}
@@ -106,6 +143,7 @@ export default async function GimnasioPage() {
                   <span className="text-right tabular-nums">
                     {fmt(r.now, r.now % 1 ? 1 : 0)} <span className="text-xs text-muted">/ {fmt(r.avg, 1)} prom.</span>
                   </span>
+                </Link>
                 </li>
               ))}
             </ul>
@@ -123,7 +161,9 @@ export default async function GimnasioPage() {
         )}
       </Card>
 
-      <Card title="Ejercicios · récords y 1RM estimado" className="mb-6">
+      <Card title={sel ? `Ejercicios de ${selName?.toLowerCase()} · récords y 1RM estimado` : "Ejercicios · récords y 1RM estimado"} className="mb-6">
+        {filterNote}
+        {sel && shownExercises.length === 0 && <p className="text-sm text-muted">Ningún ejercicio de las últimas 4 semanas trabaja {selName?.toLowerCase()}.</p>}
         <div className="overflow-x-auto">
           <table className="w-full whitespace-nowrap text-sm tabular-nums">
             <thead className="text-left text-xs text-muted">
@@ -137,10 +177,11 @@ export default async function GimnasioPage() {
               </tr>
             </thead>
             <tbody>
-              {exercises.map((e) => (
+              {shownExercises.map((e) => (
                 <tr key={e.name} className="border-t border-line">
                   <td className="py-2 pr-4">
                     <Link href={exerciseHref(e.name)} className="hover:text-accent">{catalog.label(e.name)}</Link>
+                    {works(e.name) && <span className="ml-2 rounded-full bg-foreground/5 px-2 py-0.5 text-xs text-muted">{works(e.name)}</span>}
                     <div className="text-xs text-muted">{catalog.muscles(e.name).map((m) => MUSCLE_ES[m] ?? m).join(", ") || "—"}</div>
                   </td>
                   <td className="py-2 pr-4 text-right">{e.sessions}</td>
@@ -164,7 +205,8 @@ export default async function GimnasioPage() {
         </p>
       </Card>
 
-      <Card title="Sesiones">
+      <Card title={sel ? `Sesiones con ${selName?.toLowerCase()}` : "Sesiones"}>
+        {filterNote}
         <div className="overflow-x-auto">
           <table className="w-full whitespace-nowrap text-sm tabular-nums">
             <thead className="text-left text-xs text-muted">
@@ -178,7 +220,7 @@ export default async function GimnasioPage() {
               </tr>
             </thead>
             <tbody>
-              {sessions.slice(0, 60).map((s) => (
+              {shownSessions.slice(0, 60).map((s) => (
                 <tr key={s.id} className="border-t border-line">
                   <td className="py-2 pr-4">{shortDate(s.date)} <span className="text-muted">{s.time}</span></td>
                   <td className="max-w-[18rem] py-2 pr-4">
