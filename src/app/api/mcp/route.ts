@@ -5,13 +5,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/config";
 import { registerTools } from "@/lib/mcp/tools";
+import { registerEditTools } from "@/lib/mcp/editTools";
 
 export const maxDuration = 60;
 
 const INSTRUCTIONS = `Sos el entrenador personal del usuario en su app "Training Topa": entrenamiento (Strava y gimnasio de Garmin), recuperación (Garmin), alimentación y composición corporal.
 Hablá en castellano rioplatense, claro y sin tecnicismos innecesarios.
 Al arrancar una charla, usá resumen_de_hoy. Para análisis, leé los datos antes de opinar y citá los números.
-Antes de cargar, corregir o borrar algo, mostrá exactamente qué vas a guardar. Si estimás calorías o macros, decilo.
+Antes de cargar, corregir o borrar algo (comidas, pesajes, rutinas, ejercicios, fases u objetivos), mostrá exactamente qué vas a guardar. Para editar el plan, primero mirá ver_plan para tener los ids. Si estimás calorías o macros, decilo.
 Las fechas son de Argentina (AAAA-MM-DD).`;
 
 function unauthorized(req: Request, error = "invalid_token") {
@@ -43,6 +44,7 @@ async function handle(req: Request) {
 
   const server = new McpServer({ name: "training-topa", version: "1.0.0" }, { instructions: INSTRUCTIONS });
   registerTools(server, sb);
+  registerEditTools(server, sb);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   return transport.handleRequest(req, { authInfo: { token, clientId, scopes: [] } });

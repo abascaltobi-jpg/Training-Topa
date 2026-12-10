@@ -158,7 +158,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
         const groups = new Map<string, typeof s.sets>();
         for (const x of s.sets) groups.set(x.exercise, [...(groups.get(x.exercise) ?? []), x]);
         return {
-          fecha: `${s.date} ${s.time}`, rutina: routineFor(s, plan.routines)?.routine.name ?? null, duracion_min: s.durationS ? Math.round(s.durationS / 60) : null,
+          id: s.id, fecha: `${s.date} ${s.time}`, rutina: routineFor(s, plan.routines)?.routine.name ?? null, duracion_min: s.durationS ? Math.round(s.durationS / 60) : null,
           fc_media: s.avgHr, volumen_kg: Math.round(s.volume), nombres_revisados: s.reviewed,
           ejercicios: [...groups].map(([n, sets]) => ({ ejercicio: catalog.label(n), series: setsText(sets) })),
         };
@@ -207,7 +207,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
 
   server.registerTool("ver_plan", {
     title: "Ver plan de entrenamiento",
-    description: "Fases del plan (periodización), semana tipo, rutinas con sus ejercicios (series × repeticiones, peso de referencia) y lo que toca la próxima vez en cada ejercicio, y los objetivos con fecha.",
+    description: "Fases del plan (periodización), semana tipo, rutinas, ejercicios y objetivos, cada uno con su id (sirve para editarlos). Incluye rutinas con sus ejercicios (series × repeticiones, peso de referencia) y lo que toca la próxima vez en cada ejercicio, y los objetivos con fecha.",
     annotations: { readOnlyHint: true },
   }, async () => {
     const today = todayISO();
@@ -215,19 +215,19 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     const kind = phaseOn(plan.phases, today)?.kind ?? "progresion";
     return ok({
       fase_actual: phaseOn(plan.phases, today)?.name ?? null,
-      fases: plan.phases.map((p) => ({ nombre: p.name, tipo: PHASE_KINDS[p.kind].label, desde: p.start, hasta: p.end, objetivo: p.goal })),
+      fases: plan.phases.map((p) => ({ id: p.id, nombre: p.name, tipo: PHASE_KINDS[p.kind].label, desde: p.start, hasta: p.end, objetivo: p.goal })),
       semana_tipo: [1, 2, 3, 4, 5, 6, 0].map((wd) => {
         const d = plan.week[wd];
         return { dia: DAY_NAMES[wd], tipo: d?.kind ?? "sin definir", rutina: plan.routines.find((r) => r.id === d?.routineId)?.name ?? null, detalle: d?.label ?? null };
       }),
       rutinas: plan.routines.map((r) => ({
-        rutina: r.name, notas: r.notes,
+        id: r.id, rutina: r.name, notas: r.notes,
         ejercicios: r.exercises.map((e) => {
           const s = suggest(e, gym.sessions, gym.catalog, kind, today);
-          return { ejercicio: exerciseLabel(e, gym.catalog), plan: scheme(e), peso_ref_kg: e.target, notas: e.notes, ultima_vez: s.last ? `${s.last.date}: ${s.last.text}` : null, te_toca: s.target };
+          return { id: e.id, ejercicio: exerciseLabel(e, gym.catalog), plan: scheme(e), peso_ref_kg: e.target, notas: e.notes, ultima_vez: s.last ? `${s.last.date}: ${s.last.text}` : null, te_toca: s.target };
         }),
       })),
-      objetivos: plan.goals.map((g) => ({ objetivo: g.title, fecha: g.due, detalle: g.detail, cumplido: g.done })),
+      objetivos: plan.goals.map((g) => ({ id: g.id, objetivo: g.title, fecha: g.due, detalle: g.detail, cumplido: g.done })),
     });
   });
 
