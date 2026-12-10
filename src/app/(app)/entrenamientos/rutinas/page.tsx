@@ -9,7 +9,7 @@ import { WEEKDAYS } from "@/lib/types";
 import { createRoutine } from "../../actions";
 import { ActionForm, Field } from "@/components/forms";
 import { PhaseBanner } from "@/components/PlanBits";
-import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
+import { ENTRENAMIENTOS_TABS, FUERZA_TABS, Tabs } from "@/components/Tabs";
 import { Card, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Rutinas" };
@@ -30,7 +30,8 @@ export default async function RutinasPage() {
   return (
     <>
       <PageHeader title="Entrenamientos" subtitle="Tus rutinas y qué te toca hacer en cada una" />
-      <Tabs items={ENTRENAMIENTOS_TABS} active="/entrenamientos/rutinas" />
+      <Tabs items={ENTRENAMIENTOS_TABS} active="/entrenamientos/gimnasio" />
+      <Tabs items={FUERZA_TABS} active="/entrenamientos/rutinas" sub />
       <PhaseBanner phases={plan.phases} today={today} className="mb-6" />
 
       {plan.routines.length === 0 && (

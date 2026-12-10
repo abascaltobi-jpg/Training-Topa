@@ -67,9 +67,9 @@ export default async function InformePage(props: PageProps<"/informe">) {
       </Card>
 
       <div className="mb-3 grid gap-3 lg:grid-cols-2">
-        <Card title="Entrenamiento">
+        <Card title="Cardio y carga">
           <div className="divide-y divide-line">
-            <Row label="Sesiones" value={t.sesiones} />
+            <Row label="Sesiones de cardio" value={t.sesiones} />
             <Row label="Horas" value={num(t.horas, 1)} />
             <Row label="Km corriendo" value={num(t.kmCorriendo, 1)} extra={<Diff a={t.kmCorriendo} b={t.kmCorriendoAnterior} d={1} unit=" km" />} />
             <Row label="Carga" value={num(t.carga)} extra={<Diff a={t.carga} b={t.cargaAnterior} />} />

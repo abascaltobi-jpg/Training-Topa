@@ -9,7 +9,7 @@ export const maxDuration = 300; // la primera importaciÃ³n puede traer varios aÃ
 export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const back = (status: string) => {
-    const res = NextResponse.redirect(new URL(`/entrenamientos?strava=${status}`, request.nextUrl.origin));
+    const res = NextResponse.redirect(new URL(`/entrenamientos/cardio?strava=${status}`, request.nextUrl.origin));
     res.cookies.delete({ name: "strava_state", path: "/api/strava" });
     return res;
   };

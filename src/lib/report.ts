@@ -9,7 +9,7 @@ import { acwrZone, formZone, loadActivities, loadSeries } from "./load";
 import { GROUPS, muscleWeeks } from "./muscleWeek";
 import { DAY_KINDS, daysBetween, loadPlan, phaseOn, routineFor, weekdayOf } from "./plan";
 import { loadRecovery, type Day } from "./recovery";
-import { isLegSport, sportLabel } from "./training";
+import { isLegSport, isStrength, sportLabel } from "./training";
 
 export type Note = { level: "ok" | "warn" | "bad"; text: string };
 const avg = (xs: (number | null | undefined)[]) => {
@@ -35,15 +35,16 @@ export async function weeklyReport(sb: SupabaseClient, start: string, today: str
   const at = (d: string) => series.find((x) => x.date === d) ?? null;
   const inWeek = (d: string, a: string, b: string) => d >= a && d <= b;
   const wActs = acts.filter((a) => inWeek(a.date, start, end));
+  const wCardio = wActs.filter((a) => !isStrength(a.sport));
   const pActs = acts.filter((a) => inWeek(a.date, prevStart, prevEnd));
   const sum = (xs: typeof acts, f: (a: (typeof acts)[number]) => number) => xs.reduce((s, a) => s + f(a), 0);
-  const bySport = [...new Set(wActs.map((a) => a.sport))].map((s) => {
-    const xs = wActs.filter((a) => a.sport === s);
+  const bySport = [...new Set(wCardio.map((a) => a.sport))].map((s) => {
+    const xs = wCardio.filter((a) => a.sport === s);
     return { deporte: sportLabel(s), sesiones: xs.length, horas: sum(xs, (a) => a.minutes) / 60, km: sum(xs, (a) => a.km), carga: sum(xs, (a) => a.load) };
   }).sort((a, b) => b.carga - a.carga);
   const endDay = at(upTo);
   const training = {
-    sesiones: wActs.length, horas: sum(wActs, (a) => a.minutes) / 60, kmCorriendo: sum(wActs.filter((a) => /Run/.test(a.sport)), (a) => a.km),
+    sesiones: wCardio.length, horas: sum(wCardio, (a) => a.minutes) / 60, kmCorriendo: sum(wActs.filter((a) => /Run/.test(a.sport)), (a) => a.km),
     carga: sum(wActs, (a) => a.load), cargaAnterior: sum(pActs, (a) => a.load),
     kmCorriendoAnterior: sum(pActs.filter((a) => /Run/.test(a.sport)), (a) => a.km),
     acwr: endDay?.acwr ?? null, zona: acwrZone(endDay?.acwr ?? null),

@@ -2,7 +2,20 @@ import Link from "next/link";
 import { LinkPending } from "./LinkPending";
 
 /** Pestañas simples (links). `active` es el href de la pestaña actual. */
-export function Tabs({ items, active }: { items: { href: string; label: string }[]; active: string }) {
+export function Tabs({ items, active, sub = false }: { items: { href: string; label: string }[]; active: string; sub?: boolean }) {
+  if (sub) {
+    // Sub-pestañas (dentro de una pestaña): botones chicos
+    return (
+      <nav className="-mt-3 mb-6 inline-flex rounded-lg border border-line p-0.5 text-sm">
+        {items.map((i) => (
+          <Link key={i.href} href={i.href}
+            className={`rounded-md px-3 py-1 ${i.href === active ? "bg-foreground/10 font-medium" : "text-muted hover:text-foreground"}`}>
+            {i.label}
+          <LinkPending /></Link>
+        ))}
+      </nav>
+    );
+  }
   return (
     <nav className="mb-6 flex gap-1 border-b border-line">
       {items.map((i) => (
@@ -22,11 +35,15 @@ export const CUERPO_TABS = [
   { href: "/cuerpo/fotos", label: "Fotos" },
 ];
 
+// Fuerza y Cardio nunca se mezclan. Carga es el análisis que suma los dos (riesgo de lesión).
 export const ENTRENAMIENTOS_TABS = [
-  { href: "/entrenamientos", label: "Resumen" },
-  { href: "/entrenamientos/gimnasio", label: "Gimnasio" },
-  { href: "/entrenamientos/rutinas", label: "Rutinas" },
+  { href: "/entrenamientos/gimnasio", label: "Fuerza" },
+  { href: "/entrenamientos/cardio", label: "Cardio" },
   { href: "/entrenamientos/carga", label: "Carga" },
+];
+export const FUERZA_TABS = [
+  { href: "/entrenamientos/gimnasio", label: "Sesiones y volumen" },
+  { href: "/entrenamientos/rutinas", label: "Rutinas" },
 ];
 
 export const ALIMENTACION_TABS = [

@@ -5,7 +5,7 @@ import { addDays, fmt, fmtDelta, shortDate, todayISO } from "@/lib/format";
 import { MUSCLE_ORDER, exercisesByMuscle, loadGym, setsByMuscle, summarizeExercises } from "@/lib/gym";
 import { fmtDuration, weekStart } from "@/lib/training";
 import { loadPlan, routineFor } from "@/lib/plan";
-import { ENTRENAMIENTOS_TABS, Tabs } from "@/components/Tabs";
+import { ENTRENAMIENTOS_TABS, FUERZA_TABS, Tabs } from "@/components/Tabs";
 import { GymExplorer, type ExerciseRow, type SessionRow } from "@/components/GymExplorer";
 import { TrendChart } from "@/components/TrendChart";
 import { Card, PageHeader, Stat } from "@/components/ui";
@@ -13,7 +13,7 @@ import { GarminSync } from "@/components/GarminSync";
 import { garminSyncConfigured, lastGarminData, lastGarminRun } from "@/lib/garminSync";
 
 
-export const metadata: Metadata = { title: "Gimnasio" };
+export const metadata: Metadata = { title: "Fuerza" };
 
 export default async function GimnasioPage(props: PageProps<"/entrenamientos/gimnasio">) {
   const sp = await props.searchParams;
@@ -73,6 +73,7 @@ export default async function GimnasioPage(props: PageProps<"/entrenamientos/gim
       <>
         <PageHeader title="Entrenamientos" subtitle="Registro, volumen, rendimiento y progreso" />
         <Tabs items={ENTRENAMIENTOS_TABS} active="/entrenamientos/gimnasio" />
+        <Tabs items={FUERZA_TABS} active="/entrenamientos/gimnasio" sub />
         {garmin}
         <Card><p className="text-sm text-muted">Todavía no hay sesiones de fuerza. Se cargan solas desde Garmin dos veces por día.</p></Card>
       </>
@@ -83,6 +84,7 @@ export default async function GimnasioPage(props: PageProps<"/entrenamientos/gim
     <>
       <PageHeader title="Entrenamientos" subtitle="Registro, volumen, rendimiento y progreso" />
       <Tabs items={ENTRENAMIENTOS_TABS} active="/entrenamientos/gimnasio" />
+        <Tabs items={FUERZA_TABS} active="/entrenamientos/gimnasio" sub />
       {garmin}
 
       <h2 className="mb-3 text-sm font-medium text-muted">Esta semana (desde el lunes {shortDate(thisMonday)})</h2>

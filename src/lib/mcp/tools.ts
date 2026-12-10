@@ -14,7 +14,7 @@ import {
   kindForToday,
 } from "@/lib/plan";
 import { HRV_STATUS, loadRecovery, readiness } from "@/lib/recovery";
-import { fmtPace, sportLabel, weekStart } from "@/lib/training";
+import { fmtPace, isStrength, sportLabel, weekStart } from "@/lib/training";
 import { MEAL_TYPES } from "@/lib/types";
 import { acwrZone, formZone, loadActivities, loadSeries } from "@/lib/load";
 import { weeklyReport } from "@/lib/report";
@@ -154,7 +154,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
 
   server.registerTool("ver_entrenamientos", {
     title: "Ver entrenamientos",
-    description: "Actividades de Strava (carrera, bici, gimnasio, etc.) con distancia, tiempo, ritmo, frecuencia cardíaca y esfuerzo relativo, y totales por semana (lunes a domingo).",
+    description: "Actividades de CARDIO de Strava (carrera, bici, caminata, etc.; la fuerza/gimnasio está en ver_gimnasio) con distancia, tiempo, ritmo, frecuencia cardíaca y esfuerzo relativo, y totales por semana (lunes a domingo).",
     inputSchema: { dias: z.number().int().min(1).max(365).optional().describe("Cuántos días hacia atrás. Por defecto 28.") },
     annotations: { readOnlyHint: true },
   }, async ({ dias }) => {
@@ -162,7 +162,8 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     const { data } = await sb.from("activities")
       .select("id, name, sport_type, workout_type, start_date_local, distance_m, moving_time_s, elevation_gain_m, average_speed_mps, average_heartrate, max_heartrate, suffer_score")
       .gte("start_date_local", from).order("start_date_local");
-    const acts = (data ?? []).map((a) => ({
+    const cardio = (data ?? []).filter((a) => !isStrength(a.sport_type));
+    const acts = cardio.map((a) => ({
       fecha: String(a.start_date_local).slice(0, 16).replace("T", " "), nombre: a.name, deporte: sportLabel(a.sport_type),
       km: round((toNum(a.distance_m) ?? 0) / 1000, 2), minutos: round((a.moving_time_s ?? 0) / 60, 0),
       ritmo_min_km: /Run/.test(a.sport_type ?? "") ? fmtPace(toNum(a.average_speed_mps)) : null,
@@ -170,7 +171,7 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
       esfuerzo_relativo: toNum(a.suffer_score), tipo: a.workout_type === 1 ? "competencia" : a.workout_type === 2 ? "fondo largo" : null,
     }));
     const weeks: Record<string, { sesiones: number; km_carrera: number; horas: number }> = {};
-    for (const a of data ?? []) {
+    for (const a of cardio) {
       const w = (weeks[weekStart(String(a.start_date_local).slice(0, 10))] ??= { sesiones: 0, km_carrera: 0, horas: 0 });
       w.sesiones++; w.horas += (a.moving_time_s ?? 0) / 3600;
       if (/Run/.test(a.sport_type ?? "")) w.km_carrera += (toNum(a.distance_m) ?? 0) / 1000;

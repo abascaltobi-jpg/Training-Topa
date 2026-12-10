@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, foodDayISO, shortDate, todayISO, toNum } from "@/lib/format";
 import { dailyWeights, nutritionContext } from "@/lib/nutrition";
 import { syncIfStale } from "@/lib/strava";
-import { fmtDuration, isLegSport, isRun, sportLabel, weekStart } from "@/lib/training";
+import { fmtDuration, isLegSport, isRun, isStrength, sportLabel, weekStart } from "@/lib/training";
 import { loadRecovery, readiness } from "@/lib/recovery";
 import { loadGym } from "@/lib/gym";
 import { acwrZone, loadActivities, loadSeries } from "@/lib/load";
@@ -93,7 +93,8 @@ export default async function Home() {
   });
 
   const nextGoals = plan.goals.filter((g) => !g.done && g.due && g.due >= today).slice(0, 3);
-  const weekSec = (acts ?? []).reduce((s, r) => s + (r.moving_time_s ?? 0), 0);
+  const cardioWeek = (acts ?? []).filter((r) => !isStrength(r.sport_type));
+  const weekSec = cardioWeek.reduce((s, r) => s + (r.moving_time_s ?? 0), 0);
   const weekRunKm = (acts ?? []).filter((r) => isRun(r.sport_type)).reduce((s, r) => s + (toNum(r.distance_m) ?? 0), 0) / 1000;
   const study = a?.[0];
 
@@ -182,8 +183,8 @@ export default async function Home() {
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Suma 6 pliegues" value={fmt(toNum(study?.sum_6_skinfolds))} unit="mm"
           hint={study ? `Estudio del ${shortDate(study.measured_on)}` : "Cargalo en Cuerpo → Antropometría"} />
-        <Stat label="Entrenamiento esta semana" value={conn ? fmtDuration(weekSec) : "—"}
-          hint={conn ? `${fmt(weekRunKm)} km de carrera · ${(acts ?? []).length} sesiones` : "Conectá Strava en Entrenamientos"} />
+        <Stat label="Cardio esta semana" value={conn ? fmtDuration(weekSec) : "—"}
+          hint={conn ? `${fmt(weekRunKm)} km de carrera · ${cardioWeek.length} sesiones` : "Conectá Strava en Entrenamientos"} />
         <Link href="/cuerpo/recuperacion" className="rounded-xl transition-colors hover:bg-foreground/[0.02]">
           <Stat label="HRV anoche" value={rec.at(-1)?.hrv != null ? String(rec.at(-1)!.hrv) : "—"} unit="ms"
             hint={ready ? `${ready.verdict.title} · ver recuperación` : "Se sincroniza desde Garmin"} />
