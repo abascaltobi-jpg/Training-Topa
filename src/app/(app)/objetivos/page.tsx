@@ -22,7 +22,7 @@ function ToggleDone({ g }: { g: Goal }) {
     <form action={toggleGoal}>
       <input type="hidden" name="id" value={g.id} />
       <input type="hidden" name="done" value={g.done ? "0" : "1"} />
-      <button className="rounded px-2 py-1 text-xs text-muted hover:bg-white/5 hover:text-foreground">
+      <button className="rounded px-2 py-1 text-xs text-muted hover:bg-foreground/5 hover:text-foreground">
         {g.done ? "Desmarcar" : "✓ Cumplido"}
       </button>
     </form>
@@ -130,7 +130,7 @@ export default async function ObjetivosPage() {
         ) : (
           <>
             {/* Línea de tiempo: cada fase es un tramo; la raya blanca es hoy */}
-            <div className="relative mb-1 h-6 rounded-md bg-white/5" role="img"
+            <div className="relative mb-1 h-6 rounded-md bg-foreground/5" role="img"
               aria-label={`Fases del ${shortDate(t0!)} al ${shortDate(t1!)}`}>
               {ph.map((p) => (
                 <div key={p.id} title={`${p.name}: ${shortDate(p.start)} al ${shortDate(p.end)}`}

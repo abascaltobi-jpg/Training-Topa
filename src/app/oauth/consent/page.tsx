@@ -39,7 +39,7 @@ async function Consent(props: PageProps<"/oauth/consent">) {
 
   const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(id);
   if (error || !data) {
-    return <Shell><p className="text-sm text-red-400">Este pedido de conexión venció o no es válido. Volvé a conectar desde Claude.</p></Shell>;
+    return <Shell><p className="text-sm text-bad">Este pedido de conexión venció o no es válido. Volvé a conectar desde Claude.</p></Shell>;
   }
   // Si ya lo habías aprobado antes, Supabase devuelve directamente a dónde volver
   if (!("authorization_id" in data)) redirect(data.redirect_url);
@@ -58,7 +58,7 @@ async function Consent(props: PageProps<"/oauth/consent">) {
           <p className="mb-5 text-xs text-muted">
             Cuenta: {d.user.email}. Lo podés desconectar cuando quieras desde la configuración de conectores de Claude.
           </p>
-          {sp.error && <p role="alert" className="mb-3 text-sm text-red-400">No se pudo completar. Probá de nuevo.</p>}
+          {sp.error && <p role="alert" className="mb-3 text-sm text-bad">No se pudo completar. Probá de nuevo.</p>}
           <form action={decide} className="flex gap-2">
             <input type="hidden" name="authorization_id" value={d.authorization_id} />
             <button name="decision" value="approve" className="btn-primary flex-1">Permitir</button>
@@ -67,7 +67,7 @@ async function Consent(props: PageProps<"/oauth/consent">) {
         </>
       ) : (
         <>
-          <p className="mb-4 text-sm text-red-400">
+          <p className="mb-4 text-sm text-bad">
             Este pedido no viene de Claude (quiere volver a {new URL(d.redirect_uri).hostname}), así que no se puede aprobar.
             Si no lo pediste vos, cerrá esta página.
           </p>

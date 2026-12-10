@@ -16,8 +16,8 @@ const hm = (s: number | null) => (s === null ? "—" : `${Math.floor(s / 3600)} 
 // Estado: color + ícono + texto (nunca solo color)
 const LEVEL: Record<Level, { icon: string; cls: string; word: string }> = {
   ok: { icon: "●", cls: "text-accent", word: "Bien" },
-  warn: { icon: "▲", cls: "text-amber-300", word: "Atención" },
-  bad: { icon: "■", cls: "text-red-300", word: "Alerta" },
+  warn: { icon: "▲", cls: "text-warn", word: "Atención" },
+  bad: { icon: "■", cls: "text-bad", word: "Alerta" },
 };
 
 /** Serie diaria de un campo, con promedio de 7 días. */
@@ -147,7 +147,7 @@ export default async function RecuperacionPage(props: PageProps<"/cuerpo/recuper
                   <li key={p.label}>
                     <div className="flex justify-between"><span>{p.label} <span className="text-xs text-muted">· {p.hint}</span></span>
                       <span className="tabular-nums">{hm(p.s)} <span className="text-xs text-muted">{fmt(pct, 0)} %</span></span></div>
-                    <div className="mt-1 h-2 rounded-full bg-white/5"><div className="h-2 rounded-full bg-accent" style={{ width: `${pct}%` }} /></div>
+                    <div className="mt-1 h-2 rounded-full bg-foreground/5"><div className="h-2 rounded-full bg-accent" style={{ width: `${pct}%` }} /></div>
                   </li>
                 );
               })}
@@ -187,7 +187,7 @@ export default async function RecuperacionPage(props: PageProps<"/cuerpo/recuper
                   <td className="py-2 pr-4">{shortDate(d.date)}</td>
                   <td className="py-2 pr-4 text-right">{hm(d.sleepS)}</td>
                   <td className="py-2 pr-4 text-right">{d.sleepScore ?? "—"}</td>
-                  <td className={`py-2 pr-4 text-right ${d.hrv !== null && d.hrvLow !== null && d.hrv < d.hrvLow ? "text-red-300" : ""}`}>{d.hrv !== null ? `${d.hrv} ms` : "—"}</td>
+                  <td className={`py-2 pr-4 text-right ${d.hrv !== null && d.hrvLow !== null && d.hrv < d.hrvLow ? "text-bad" : ""}`}>{d.hrv !== null ? `${d.hrv} ms` : "—"}</td>
                   <td className="py-2 pr-4 text-right">{d.rhr !== null ? `${d.rhr} lpm` : "—"}</td>
                   <td className="py-2 pr-4 text-right">{d.bbHigh !== null ? `${d.bbLow ?? "—"} → ${d.bbHigh}` : "—"}</td>
                   <td className="py-2 pr-4 text-right">{d.stress ?? "—"}</td>

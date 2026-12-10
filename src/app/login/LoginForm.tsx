@@ -15,7 +15,7 @@ export function LoginForm({ next = "" }: { next?: string }) {
         <span className="mb-1 block text-sm text-muted">Contraseña</span>
         <input name="password" type="password" required autoComplete="current-password" className="input" />
       </label>
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-sm text-bad">{error}</p>}
       <button disabled={pending} className="btn-primary w-full">
         {pending ? "Entrando…" : "Entrar"}
       </button>

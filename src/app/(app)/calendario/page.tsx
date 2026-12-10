@@ -113,7 +113,7 @@ export default async function CalendarioPage(props: PageProps<"/calendario">) {
                 </>
               )}
               {c.status && (
-                <p className={`mt-2 text-xs ${c.status === "hecho" ? "text-accent" : c.status === "no" ? "text-red-400" : "text-muted"}`}>
+                <p className={`mt-2 text-xs ${c.status === "hecho" ? "text-accent" : c.status === "no" ? "text-bad" : "text-muted"}`}>
                   {c.status === "hecho" ? "✓ Cumplido" : c.status === "no" ? "✗ No se hizo" : "○ Pendiente"}
                 </p>
               )}

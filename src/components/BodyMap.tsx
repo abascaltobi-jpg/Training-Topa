@@ -6,12 +6,12 @@ import { useState } from "react";
 import { fmt } from "@/lib/format";
 import { MUSCLE_ES } from "@/lib/gym";
 
-const BASE = "#1c2027"; // partes del cuerpo que no son músculos medidos
+const BASE = "var(--lvl-base)"; // partes del cuerpo que no son músculos medidos
 const LEVELS = [
-  { label: "Nada", color: "#2c313a" },
-  { label: "Poco", color: "#52641f" },
-  { label: "Medio", color: "#87a62a" },
-  { label: "Mucho", color: "#c6f432" },
+  { label: "Nada", color: "var(--lvl-0)" },
+  { label: "Poco", color: "var(--lvl-1)" },
+  { label: "Medio", color: "var(--lvl-2)" },
+  { label: "Mucho", color: "var(--lvl-3)" },
 ];
 
 type Region = { muscle: string; d: string };
@@ -77,7 +77,7 @@ export function BodyMap({ values, thresholds, caption, exercises = {} }: {
           const v = regionValue(values, r.muscle);
           return (
             <path key={i} d={r.d} fill={LEVELS[level(v)].color}
-              stroke={sel === r.muscle ? "#ffffff" : "#13161b"} strokeWidth={sel === r.muscle ? 1.6 : 1.2} strokeLinejoin="round"
+              stroke={sel === r.muscle ? "var(--foreground)" : "var(--panel)"} strokeWidth={sel === r.muscle ? 1.6 : 1.2} strokeLinejoin="round"
               className="cursor-pointer outline-none transition-opacity hover:opacity-80 focus-visible:opacity-80"
               role="button" tabIndex={0} aria-pressed={sel === r.muscle} aria-label={MUSCLE_ES[r.muscle] ?? r.muscle}
               onClick={() => setSel(sel === r.muscle ? null : r.muscle)}

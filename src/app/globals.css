@@ -1,13 +1,52 @@
 @import "tailwindcss";
 
-/* Paleta de colores de la app. Cambiando estos valores cambia el look de todo. */
-:root {
+/* Paleta de colores de la app. Cambiando estos valores cambia el look de todo.
+   Hay dos: oscura y clara. Por defecto sigue la del teléfono/compu; se puede elegir a mano
+   (el botón de tema guarda la elección en data-theme). */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
   --background: #0b0d10;
   --foreground: #e8eaed;
   --panel: #13161b;
   --line: #23272f;
   --muted: #8b929c;
-  --accent: #c6f432;
+  --accent: #c6f432;      /* color de marca: barras, líneas, botones */
+  --on-accent: #0b0d10;   /* texto encima del color de marca */
+  --good: #c6f432;        /* estados: bien / atención / mal (siempre con ícono y texto) */
+  --warn: #fcd34d;
+  --bad: #f87171;
+  /* mapa del cuerpo: de nada a mucho (un solo tono, de apagado a intenso) */
+  --lvl-base: #1c2027; --lvl-0: #2c313a; --lvl-1: #52641f; --lvl-2: #87a62a; --lvl-3: #c6f432;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --background: #f5f6f8;
+  --foreground: #14171c;
+  --panel: #ffffff;
+  --line: #dfe3e8;
+  --muted: #5d6470;
+  --accent: #4d7c0f;
+  --on-accent: #ffffff;
+  --good: #3f6a0a;
+  --warn: #a35a04;
+  --bad: #c62828;
+  --lvl-base: #eceef1; --lvl-0: #d6dae0; --lvl-1: #c3e88a; --lvl-2: #84bd25; --lvl-3: #3f6a0a;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --background: #f5f6f8;
+    --foreground: #14171c;
+    --panel: #ffffff;
+    --line: #dfe3e8;
+    --muted: #5d6470;
+    --accent: #4d7c0f;
+    --on-accent: #ffffff;
+    --good: #3f6a0a;
+    --warn: #a35a04;
+    --bad: #c62828;
+    --lvl-base: #eceef1; --lvl-0: #d6dae0; --lvl-1: #c3e88a; --lvl-2: #84bd25; --lvl-3: #3f6a0a;
+  }
 }
 
 @theme inline {
@@ -17,6 +56,10 @@
   --color-line: var(--line);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -34,7 +77,7 @@ body {
       placeholder:text-muted/60 focus:border-accent focus:outline-none;
   }
   .btn-primary {
-    @apply rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-black transition-opacity
+    @apply rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition-opacity
       hover:opacity-90 disabled:opacity-50;
   }
   .btn-ghost {

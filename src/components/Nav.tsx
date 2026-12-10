@@ -9,6 +9,7 @@ import { NAV_ITEMS } from "@/lib/nav";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { signOut } from "@/app/login/actions";
+import { ThemeToggle } from "./ThemeToggle";
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -37,7 +38,7 @@ function SidebarView({ pathname }: { pathname: string }) {
           return (
             <Link key={item.href} href={item.href}
               className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
-                active ? "bg-accent/15 text-accent" : "text-muted hover:bg-white/5 hover:text-foreground"
+                active ? "bg-accent/15 text-accent" : "text-muted hover:bg-foreground/5 hover:text-foreground"
               }`}>
               <Icon name={item.icon} />
               {item.label}
@@ -45,7 +46,8 @@ function SidebarView({ pathname }: { pathname: string }) {
           );
         })}
       </nav>
-      <form action={signOut} className="mt-auto px-1">
+      <div className="mt-auto px-1"><ThemeToggle /></div>
+      <form action={signOut} className="px-1">
         <button className="btn-ghost w-full text-left">Cerrar sesión</button>
       </form>
     </aside>
@@ -84,9 +86,12 @@ export function MobileTopBar() {
         <Logo size="sm" />
         <span className="font-semibold tracking-tight">Training Topa</span>
       </Link>
-      <form action={signOut}>
-        <button className="btn-ghost">Salir</button>
-      </form>
+      <div className="flex items-center">
+        <ThemeToggle compact />
+        <form action={signOut}>
+          <button className="btn-ghost">Salir</button>
+        </form>
+      </div>
     </header>
   );
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fmt, longDate, todayISO, toNum } from "@/lib/format";
 import { MEAL_TYPES, WEEKDAYS } from "@/lib/types";
-import { MacroProgress } from "@/components/MacroProgress";
+import { MacroDay } from "@/components/MacroDay";
 import { ALIMENTACION_TABS, Tabs } from "@/components/Tabs";
 import { addMeal, deleteMeal } from "../actions";
 import { ActionForm, DeleteButton, Field } from "@/components/forms";
@@ -79,15 +79,11 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
             </Link>
           )}
         </div>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          <MacroProgress label="Calorías" unit="kcal" eaten={sum(dayMeals, "kcal")} target={target?.kcal ?? null} />
-          <MacroProgress label="Proteínas" unit="g" eaten={protein} target={target?.p ?? null} />
-          <MacroProgress label="Carbohidratos" unit="g" eaten={sum(dayMeals, "c")} target={target?.c ?? null} />
-          <MacroProgress label="Grasas" unit="g" eaten={sum(dayMeals, "f")} target={target?.f ?? null} />
-        </div>
+        <MacroDay eaten={{ kcal: sum(dayMeals, "kcal"), f: sum(dayMeals, "f"), c: sum(dayMeals, "c"), p: protein }}
+          target={hasTarget && target ? { kcal: target.kcal, f: target.f, c: target.c, p: target.p } : null} />
         {weight && (
           <p className="mt-4 border-t border-line pt-3 text-xs tabular-nums text-muted">
-            Por kg de peso ({fmt(weight)} kg): proteínas {fmt(protein / weight)} g/kg · carbohidratos {fmt(sum(dayMeals, "c") / weight)} g/kg
+            Por kg de peso ({fmt(weight)} kg): carbohidratos {fmt(sum(dayMeals, "c") / weight)} g/kg · proteínas {fmt(protein / weight)} g/kg
             {hasTarget && target?.p ? ` · objetivo de proteínas ${fmt(target.p / weight)} g/kg` : ""}
           </p>
         )}
@@ -105,7 +101,7 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm">{m.description}</p>
                     <p className="mt-0.5 text-xs tabular-nums text-muted">
-                      {fmt(m.kcal, 0)} kcal · P {fmt(m.p, 0)} g · C {fmt(m.c, 0)} g · G {fmt(m.f, 0)} g
+                      {fmt(m.kcal, 0)} kcal · G {fmt(m.f, 0)} g · C {fmt(m.c, 0)} g · P {fmt(m.p, 0)} g
                     </p>
                   </div>
                   <DeleteButton action={deleteMeal} id={m.id} />
@@ -128,9 +124,9 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
               </label>
               <Field name="description" label="¿Qué comiste?" type="text" required className="col-span-2" placeholder="ej.: 2 huevos, tostadas, café" />
               <Field name="kcal" label="Calorías" unit="kcal" />
-              <Field name="protein_g" label="Proteínas" unit="g" />
-              <Field name="carbs_g" label="Carbohidratos" unit="g" />
               <Field name="fat_g" label="Grasas" unit="g" />
+              <Field name="carbs_g" label="Carbohidratos" unit="g" />
+              <Field name="protein_g" label="Proteínas" unit="g" />
             </div>
           </ActionForm>
         </Card>

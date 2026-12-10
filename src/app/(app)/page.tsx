@@ -5,12 +5,15 @@ import { Icon } from "@/components/Icon";
 import { Card, PageHeader, Stat } from "@/components/ui";
 import { Today } from "@/components/Today";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, fmt, fmtDelta, shortDate, todayISO, toNum } from "@/lib/format";
-import { avgAt, movingAverage } from "@/lib/stats";
+import { addDays, fmt, shortDate, todayISO, toNum } from "@/lib/format";
+import { movingAverage } from "@/lib/stats";
+import { MacroDay } from "@/components/MacroDay";
+import { WeightTrend } from "@/components/WeightTrend";
+import { MuscleVolume } from "@/components/MuscleVolume";
 import { syncIfStale } from "@/lib/strava";
 import { fmtDuration, isRun, weekStart } from "@/lib/training";
 import { HRV_STATUS, loadRecovery, readiness } from "@/lib/recovery";
-import { loadGym } from "@/lib/gym";
+import { loadGym, setsByMuscle } from "@/lib/gym";
 import { DAY_KINDS, PHASE_KINDS, daysBetween, exerciseLabel, loadPlan, phaseOn, routineFor, suggest } from "@/lib/plan";
 
 export default async function Home() {
@@ -19,12 +22,12 @@ export default async function Home() {
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
   await syncIfStale(supabase); // trae actividades nuevas de Strava si pasó más de media hora
   const [{ data: w }, { data: m }, { data: a }, { data: t }, { data: acts }, { data: conn }, rec] = await Promise.all([
-    supabase.from("weigh_ins").select("measured_on, weight_kg").gte("measured_on", addDays(today, -40))
+    supabase.from("weigh_ins").select("measured_on, weight_kg").gte("measured_on", addDays(today, -75))
       .order("measured_on", { ascending: true }),
-    supabase.from("meals").select("kcal, protein_g").eq("eaten_on", today),
+    supabase.from("meals").select("kcal, protein_g, carbs_g, fat_g").eq("eaten_on", today),
     supabase.from("anthropometry").select("measured_on, sum_6_skinfolds")
       .order("measured_on", { ascending: false }).limit(1),
-    supabase.from("nutrition_targets").select("kcal, protein_g").eq("weekday", weekday).maybeSingle(),
+    supabase.from("nutrition_targets").select("day_label, kcal, protein_g, carbs_g, fat_g").eq("weekday", weekday).maybeSingle(),
     supabase.from("activities").select("sport_type, distance_m, moving_time_s").gte("start_date_local", weekStart(today)),
     supabase.from("strava_connections").select("athlete_id").maybeSingle(),
     loadRecovery(supabase, addDays(today, -40)),
@@ -39,40 +42,21 @@ export default async function Home() {
   const lastRec = rec.at(-1);
   const weekSec = (acts ?? []).reduce((s, r) => s + (r.moving_time_s ?? 0), 0);
   const weekRunKm = (acts ?? []).filter((r) => isRun(r.sport_type)).reduce((s, r) => s + (toNum(r.distance_m) ?? 0), 0) / 1000;
-  const kcalTarget = toNum(t?.kcal);
-  const protTarget = toNum(t?.protein_g);
   const weights = movingAverage((w ?? []).map((r) => ({ date: r.measured_on as string, value: toNum(r.weight_kg)! })));
-  const lastW = weights.at(-1);
-  const avg7ago = lastW ? avgAt(weights, addDays(lastW.date, -7)) : null;
-  const kcal = (m ?? []).reduce((s, r) => s + (toNum(r.kcal) ?? 0), 0);
-  const prot = (m ?? []).reduce((s, r) => s + (toNum(r.protein_g) ?? 0), 0);
+  const tot = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") => (m ?? []).reduce((s, r) => s + (toNum(r[k]) ?? 0), 0);
+  const eaten = { kcal: tot("kcal"), f: tot("fat_g"), c: tot("carbs_g"), p: tot("protein_g") };
+  const target = t ? { kcal: toNum(t.kcal), f: toNum(t.fat_g), c: toNum(t.carbs_g), p: toNum(t.protein_g) } : null;
+  const week = weekStart(today);
+  const { byMuscle } = setsByMuscle(gym.sessions.filter((s) => s.date >= week && s.date <= today), gym.catalog);
   const study = a?.[0];
 
   return (
     <>
       <PageHeader title="Panel" subtitle={<Today />} />
 
-      {/* Indicadores clave. Por ahora vacíos: se llenan en las etapas 2 a 6. */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <Stat label="Peso (prom. 7 días)" value={fmt(lastW?.avg)} unit="kg"
-          hint={lastW ? `${fmtDelta(avg7ago !== null ? lastW.avg - avg7ago : null) ?? "±0"} kg en 7 días` : "Cargalo en Cuerpo"} />
-        <Stat label="Hoy comiste" value={fmt(kcal, 0)} unit="kcal" 
-          hint={kcalTarget
-            ? `${kcalTarget - kcal >= 0 ? `Te faltan ${fmt(kcalTarget - kcal, 0)} kcal` : `Te pasaste ${fmt(kcal - kcalTarget, 0)} kcal`}${protTarget ? ` · ${fmt(Math.max(protTarget - prot, 0), 0)} g de proteínas` : ""}`
-            : `${fmt(prot, 0)} g de proteínas`} />
-        <Stat label="Suma 6 pliegues" value={fmt(toNum(study?.sum_6_skinfolds))} unit="mm"
-          hint={study ? `Estudio del ${shortDate(study.measured_on)}` : "Cargalo en Cuerpo → Antropometría"} />
-        <Stat label="Entrenamiento esta semana" value={conn ? fmtDuration(weekSec) : "—"}
-          hint={conn ? `${fmt(weekRunKm)} km de carrera · ${(acts ?? []).length} sesiones` : "Conectá Strava en Entrenamientos"} />
-        <Link href="/cuerpo/recuperacion" className="rounded-xl transition-colors hover:bg-white/[0.02]">
-          <Stat label="HRV anoche" value={lastRec?.hrv != null ? String(lastRec.hrv) : "—"} unit="ms"
-            hint={ready ? `${ready.verdict.title} · ver recuperación` : lastRec?.hrvStatus ? `Estado: ${HRV_STATUS[lastRec.hrvStatus] ?? lastRec.hrvStatus}` : "Se sincroniza desde Garmin"} />
-        </Link>
-        <Stat label="ACWR" value="—" hint="Se calcula en la etapa 6" />
-      </div>
-
-      <div className="mb-6 grid gap-3 lg:grid-cols-2">
-        <Card title="Entrenamiento de hoy">
+      {/* Orden pensado para el celular: hoy → macros → peso → volumen por músculo. */}
+      <div className="mb-3 grid gap-3 lg:grid-cols-2">
+        <Card title="Hoy te toca">
           {!todayPlan ? (
             <p className="text-sm text-muted">No hay nada planificado para hoy. Armá tu semana tipo en <Link href="/calendario" className="text-accent hover:underline">Calendario</Link>.</p>
           ) : (
@@ -91,7 +75,7 @@ export default async function Home() {
               )}
               {ready && ready.verdict.level !== "ok" && todayPlan.kind !== "descanso" && (
                 <p className="mt-2 text-sm text-muted">
-                  <span className={ready.verdict.level === "bad" ? "text-red-400" : "text-amber-300"}>{ready.verdict.level === "bad" ? "■" : "▲"} {ready.verdict.title}.</span>{" "}
+                  <span className={ready.verdict.level === "bad" ? "text-bad" : "text-warn"}>{ready.verdict.level === "bad" ? "■" : "▲"} {ready.verdict.title}.</span>{" "}
                   Mirá tu <Link href="/cuerpo/recuperacion" className="text-accent hover:underline">recuperación</Link> antes de ir a fondo.
                 </p>
               )}
@@ -108,6 +92,34 @@ export default async function Home() {
             </>
           )}
         </Card>
+        <Card title="Macros de hoy">
+          <MacroDay eaten={eaten} target={target} label={t?.day_label} />
+          <Link href="/alimentacion" className="mt-3 inline-block text-xs text-accent hover:underline">Ver comidas del día</Link>
+        </Card>
+      </div>
+
+      <div className="mb-6 grid gap-3 lg:grid-cols-2">
+        <Card title="Tendencia de peso">
+          <WeightTrend rows={weights.filter((r) => r.date >= addDays(today, -45))} goalDown />
+        </Card>
+        <Card title={`Series por músculo · semana del ${shortDate(week)}`}>
+          <MuscleVolume byMuscle={byMuscle} />
+        </Card>
+      </div>
+
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Suma 6 pliegues" value={fmt(toNum(study?.sum_6_skinfolds))} unit="mm"
+          hint={study ? `Estudio del ${shortDate(study.measured_on)}` : "Cargalo en Cuerpo → Antropometría"} />
+        <Stat label="Entrenamiento esta semana" value={conn ? fmtDuration(weekSec) : "—"}
+          hint={conn ? `${fmt(weekRunKm)} km de carrera · ${(acts ?? []).length} sesiones` : "Conectá Strava en Entrenamientos"} />
+        <Link href="/cuerpo/recuperacion" className="rounded-xl transition-colors hover:bg-foreground/[0.02]">
+          <Stat label="HRV anoche" value={lastRec?.hrv != null ? String(lastRec.hrv) : "—"} unit="ms"
+            hint={ready ? `${ready.verdict.title} · ver recuperación` : lastRec?.hrvStatus ? `Estado: ${HRV_STATUS[lastRec.hrvStatus] ?? lastRec.hrvStatus}` : "Se sincroniza desde Garmin"} />
+        </Link>
+        <Stat label="ACWR" value="—" hint="Se calcula en la etapa 6" />
+      </div>
+
+      <div className="mb-6">
         <Card title="Próximo objetivo">
           {nextGoals.length === 0 ? (
             <p className="text-sm text-muted">No tenés objetivos con fecha por delante. Cargalos en <Link href="/objetivos" className="text-accent hover:underline">Objetivos</Link>.</p>
@@ -138,7 +150,7 @@ export default async function Home() {
         {NAV_ITEMS.filter((i) => i.href !== "/").map((item) => (
           <Link key={item.href} href={item.href}
             className="group flex items-start gap-3 rounded-xl border border-line bg-panel p-4 transition-colors hover:border-accent/50">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/5 text-accent">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-foreground/5 text-accent">
               <Icon name={item.icon} />
             </span>
             <span>

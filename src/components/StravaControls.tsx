@@ -10,7 +10,7 @@ export function SyncButton() {
       <form action={action}>
         <button disabled={pending} className="btn-primary">{pending ? "Sincronizando…" : "Sincronizar ahora"}</button>
       </form>
-      {state?.error && <p role="alert" className="text-sm text-red-400">{state.error}</p>}
+      {state?.error && <p role="alert" className="text-sm text-bad">{state.error}</p>}
       {state?.message && <p role="status" className="text-sm text-accent">{state.message}</p>}
     </div>
   );

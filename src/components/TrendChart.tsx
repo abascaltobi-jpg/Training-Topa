@@ -9,9 +9,11 @@ import {
 
 export type Point = { date: string; value: number; avg?: number | null };
 
-const ACCENT = "#c6f432";
-const MUTED = "#8b929c";
-const GRID = "#23272f";
+// Colores del tema (cambian solos entre modo claro y oscuro)
+const ACCENT = "var(--accent)";
+const MUTED = "var(--muted)";
+const GRID = "var(--line)";
+const PANEL = "var(--panel)";
 
 const ts = (iso: string) => Date.parse(`${iso}T12:00:00Z`);
 const dm = (t: number) => {
@@ -60,13 +62,13 @@ export function TrendChart({
             domain={kind === "bar" ? [0, "auto"] : ["auto", "auto"]}
             tickFormatter={(v: number) => nf(v, kind === "bar" ? 0 : decimals > 0 ? 1 : 0)}
           />
-          {band && <ReferenceArea y1={band[0]} y2={band[1]} fill="#ffffff" fillOpacity={0.05} stroke="none" ifOverflow="extendDomain" />}
+          {band && <ReferenceArea y1={band[0]} y2={band[1]} fill="var(--foreground)" fillOpacity={0.06} stroke="none" ifOverflow="extendDomain" />}
           {target !== undefined && (
             <ReferenceLine y={target} stroke={MUTED} strokeDasharray="4 4"
               label={{ value: `${targetLabel} ${nf(target, 0)}`, fill: MUTED, fontSize: 11, position: "insideTopRight" }} />
           )}
           <Tooltip
-            cursor={kind === "bar" ? { fill: "rgba(255,255,255,0.04)" } : { stroke: MUTED, strokeDasharray: "3 3" }}
+            cursor={kind === "bar" ? { fill: "var(--foreground)", fillOpacity: 0.05 } : { stroke: MUTED, strokeDasharray: "3 3" }}
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
               const r = payload[0].payload as (typeof rows)[number];
@@ -84,11 +86,11 @@ export function TrendChart({
           ) : hasAvg ? (
             <>
               <Scatter dataKey="value" fill={MUTED} fillOpacity={0.55} isAnimationActive={false} />
-              <Line dataKey="avg" stroke={ACCENT} strokeWidth={2} dot={false} activeDot={{ r: 5, stroke: "#13161b", strokeWidth: 2 }} isAnimationActive={false} connectNulls />
+              <Line dataKey="avg" stroke={ACCENT} strokeWidth={2} dot={false} activeDot={{ r: 5, stroke: PANEL, strokeWidth: 2 }} isAnimationActive={false} connectNulls />
             </>
           ) : (
-            <Line dataKey="value" stroke={ACCENT} strokeWidth={2} dot={{ r: 4, fill: ACCENT, stroke: "#13161b", strokeWidth: 2 }}
-              activeDot={{ r: 6, stroke: "#13161b", strokeWidth: 2 }} isAnimationActive={false} />
+            <Line dataKey="value" stroke={ACCENT} strokeWidth={2} dot={{ r: 4, fill: ACCENT, stroke: PANEL, strokeWidth: 2 }}
+              activeDot={{ r: 6, stroke: PANEL, strokeWidth: 2 }} isAnimationActive={false} />
           )}
         </ComposedChart>
       </ResponsiveContainer>
@@ -96,7 +98,7 @@ export function TrendChart({
         <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
           {hasAvg && <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full" style={{ background: MUTED }} />{pointLabel}</span>}
           {hasAvg && <span className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: ACCENT }} />{avgLabel}</span>}
-          {band && <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-4 rounded-sm bg-white/10" />{bandLabel} ({nf(band[0], 0)}–{nf(band[1], 0)} {unit})</span>}
+          {band && <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-4 rounded-sm bg-foreground/10" />{bandLabel} ({nf(band[0], 0)}–{nf(band[1], 0)} {unit})</span>}
         </p>
       )}
     </div>

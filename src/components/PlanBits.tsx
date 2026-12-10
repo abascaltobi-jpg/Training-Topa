@@ -5,7 +5,7 @@ import { PHASE_KINDS, daysBetween, nextPhase, phaseOn, phaseWeek, type Phase } f
 
 /** Colores por tipo de fase. El tipo siempre va escrito al lado: el color solo acompaña. */
 export const PHASE_COLOR: Record<Phase["kind"], string> = {
-  progresion: "bg-accent", fuerte: "bg-orange-400", descarga: "bg-sky-400", taper: "bg-violet-400", mantenimiento: "bg-slate-300",
+  progresion: "bg-accent", fuerte: "bg-orange-400", descarga: "bg-sky-400", taper: "bg-violet-400", mantenimiento: "bg-slate-400",
 };
 
 /** Cartel con la fase en la que estás hoy (o la próxima, si no hay ninguna en curso). */

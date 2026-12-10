@@ -95,11 +95,11 @@ export default async function RutinaPage(props: PageProps<"/entrenamientos/rutin
                     <div className="mt-1.5 flex flex-wrap items-center gap-1">
                       <form action={moveRoutineExercise}>
                         <input type="hidden" name="id" value={e.id} /><input type="hidden" name="dir" value="up" />
-                        <button disabled={i === 0} className="rounded px-2 py-1 text-xs text-muted hover:bg-white/5 disabled:opacity-30" aria-label="Subir">↑ Subir</button>
+                        <button disabled={i === 0} className="rounded px-2 py-1 text-xs text-muted hover:bg-foreground/5 disabled:opacity-30" aria-label="Subir">↑ Subir</button>
                       </form>
                       <form action={moveRoutineExercise}>
                         <input type="hidden" name="id" value={e.id} /><input type="hidden" name="dir" value="down" />
-                        <button disabled={i === r.exercises.length - 1} className="rounded px-2 py-1 text-xs text-muted hover:bg-white/5 disabled:opacity-30" aria-label="Bajar">↓ Bajar</button>
+                        <button disabled={i === r.exercises.length - 1} className="rounded px-2 py-1 text-xs text-muted hover:bg-foreground/5 disabled:opacity-30" aria-label="Bajar">↓ Bajar</button>
                       </form>
                       <DeleteButton action={deleteRoutineExercise} id={e.id} />
                       <details className="w-full">

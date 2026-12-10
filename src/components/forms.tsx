@@ -25,7 +25,7 @@ export function ActionForm({
       {children}
       <div className="mt-4 flex items-center gap-3">
         <SubmitButton label={submitLabel} />
-        {state?.error && <p role="alert" className="text-sm text-red-400">{state.error}</p>}
+        {state?.error && <p role="alert" className="text-sm text-bad">{state.error}</p>}
         {state?.ok && <p role="status" className="text-sm text-accent">Guardado ✓</p>}
       </div>
     </form>
@@ -72,7 +72,7 @@ export function DeleteButton({ action, id }: { action: (fd: FormData) => Promise
       onSubmit={(e) => { if (!confirm("¿Borrar este registro?")) e.preventDefault(); }}
     >
       <input type="hidden" name="id" value={id} />
-      <button className="rounded px-2 py-1 text-xs text-muted hover:bg-red-500/10 hover:text-red-400" aria-label="Borrar">
+      <button className="rounded px-2 py-1 text-xs text-muted hover:bg-bad/10 hover:text-bad" aria-label="Borrar">
         Borrar
       </button>
     </form>

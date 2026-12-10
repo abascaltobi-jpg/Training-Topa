@@ -38,9 +38,9 @@ export default async function ObjetivosAlimentacionPage() {
                     <Field name={`label_${wd}`} label="Tipo de día" type="text" placeholder="ej.: Pasadas"
                       defaultValue={r?.day_label ?? undefined} className="col-span-2 md:col-span-1" />
                     <Field name={`kcal_${wd}`} label="Calorías" unit="kcal" defaultValue={str(r?.kcal)} />
-                    <Field name={`protein_${wd}`} label="Proteínas" unit="g" defaultValue={str(r?.protein_g)} />
-                    <Field name={`carbs_${wd}`} label="Carbohidratos" unit="g" defaultValue={str(r?.carbs_g)} />
                     <Field name={`fat_${wd}`} label="Grasas" unit="g" defaultValue={str(r?.fat_g)} />
+                    <Field name={`carbs_${wd}`} label="Carbohidratos" unit="g" defaultValue={str(r?.carbs_g)} />
+                    <Field name={`protein_${wd}`} label="Proteínas" unit="g" defaultValue={str(r?.protein_g)} />
                   </div>
                 </fieldset>
               );

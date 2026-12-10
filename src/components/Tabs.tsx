@@ -37,7 +37,7 @@ export function RangePicker({ base, current, options }: { base: string; current:
     <div className="flex gap-1 text-xs">
       {options.map((d) => (
         <Link key={d} href={`${base}?dias=${d}`}
-          className={`rounded-md px-2 py-1 ${d === current ? "bg-accent/15 text-accent" : "text-muted hover:bg-white/5"}`}>
+          className={`rounded-md px-2 py-1 ${d === current ? "bg-accent/15 text-accent" : "text-muted hover:bg-foreground/5"}`}>
           {d >= 365 ? "1 año" : `${d} días`}
         </Link>
       ))}

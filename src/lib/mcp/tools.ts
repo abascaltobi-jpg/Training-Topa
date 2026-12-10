@@ -35,17 +35,17 @@ async function nutritionDays(sb: SupabaseClient, from: string, to: string) {
   ]);
   const days: Record<string, { comidas: unknown[]; total: Record<string, number>; objetivo: unknown }> = {};
   for (const m of meals ?? []) {
-    const d = (days[m.eaten_on] ??= { comidas: [], total: { kcal: 0, proteinas_g: 0, carbos_g: 0, grasas_g: 0 }, objetivo: null });
+    const d = (days[m.eaten_on] ??= { comidas: [], total: { kcal: 0, grasas_g: 0, carbos_g: 0, proteinas_g: 0 }, objetivo: null });
     d.comidas.push({
-      id: m.id, tipo: m.meal_type, descripcion: m.description, kcal: toNum(m.kcal), proteinas_g: toNum(m.protein_g),
-      carbos_g: toNum(m.carbs_g), grasas_g: toNum(m.fat_g), notas: m.notes,
+      id: m.id, tipo: m.meal_type, descripcion: m.description, kcal: toNum(m.kcal), grasas_g: toNum(m.fat_g),
+      carbos_g: toNum(m.carbs_g), proteinas_g: toNum(m.protein_g), notas: m.notes,
     });
     d.total.kcal += toNum(m.kcal) ?? 0; d.total.proteinas_g += toNum(m.protein_g) ?? 0;
     d.total.carbos_g += toNum(m.carbs_g) ?? 0; d.total.grasas_g += toNum(m.fat_g) ?? 0;
   }
   for (const [date, d] of Object.entries(days)) {
     const t = (targets ?? []).find((x) => x.weekday === weekdayOf(date));
-    d.objetivo = t ? { dia: t.day_label, kcal: toNum(t.kcal), proteinas_g: toNum(t.protein_g), carbos_g: toNum(t.carbs_g), grasas_g: toNum(t.fat_g) } : null;
+    d.objetivo = t ? { dia: t.day_label, kcal: toNum(t.kcal), grasas_g: toNum(t.fat_g), carbos_g: toNum(t.carbs_g), proteinas_g: toNum(t.protein_g) } : null;
     for (const k of Object.keys(d.total)) d.total[k] = Math.round(d.total[k]);
   }
   return { days, targets: targets ?? [] };
@@ -240,9 +240,9 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
       descripcion: z.string().min(1).max(500),
       fecha: isoDate.optional().describe("AAAA-MM-DD. Por defecto, hoy (hora de Argentina)."),
       kcal: z.number().min(0).max(10000).optional(),
-      proteinas_g: z.number().min(0).max(1000).optional(),
-      carbos_g: z.number().min(0).max(2000).optional(),
       grasas_g: z.number().min(0).max(1000).optional(),
+      carbos_g: z.number().min(0).max(2000).optional(),
+      proteinas_g: z.number().min(0).max(1000).optional(),
       notas: z.string().max(500).optional(),
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -282,8 +282,8 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
     inputSchema: {
       id: z.string().uuid(),
       tipo: z.enum(MEAL_VALUES).optional(), descripcion: z.string().min(1).max(500).optional(), fecha: isoDate.optional(),
-      kcal: z.number().min(0).max(10000).optional(), proteinas_g: z.number().min(0).max(1000).optional(),
-      carbos_g: z.number().min(0).max(2000).optional(), grasas_g: z.number().min(0).max(1000).optional(), notas: z.string().max(500).optional(),
+      kcal: z.number().min(0).max(10000).optional(), grasas_g: z.number().min(0).max(1000).optional(),
+      carbos_g: z.number().min(0).max(2000).optional(), proteinas_g: z.number().min(0).max(1000).optional(), notas: z.string().max(500).optional(),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, async (a) => {

@@ -90,9 +90,9 @@ export default async function GimnasioPage() {
               {muscles.map((r) => (
                 <li key={r.m} className="grid grid-cols-[7.5rem_1fr_6.5rem] items-center gap-3 text-sm">
                   <span>{MUSCLE_ES[r.m]}</span>
-                  <div className="relative h-3 rounded-full bg-white/5">
+                  <div className="relative h-3 rounded-full bg-foreground/5">
                     {/* zona de referencia 10–20 series semanales */}
-                    <div className="absolute inset-y-0 rounded-full bg-white/5" style={{ left: `${(10 / scale) * 100}%`, width: `${(10 / scale) * 100}%` }} />
+                    <div className="absolute inset-y-0 rounded-full bg-foreground/5" style={{ left: `${(10 / scale) * 100}%`, width: `${(10 / scale) * 100}%` }} />
                     <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${(r.now / scale) * 100}%` }} />
                     <div className="absolute -inset-y-1 w-0.5 bg-foreground/70" style={{ left: `${(r.avg / scale) * 100}%` }} title="Promedio de las 4 semanas anteriores" />
                   </div>
@@ -105,7 +105,7 @@ export default async function GimnasioPage() {
             <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
               <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-4 rounded-full bg-accent" />Últimos 7 días</span>
               <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-0.5 bg-foreground/70" />Promedio semanal de las 4 semanas anteriores</span>
-              <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-4 rounded-full bg-white/10" />Zona habitual para ganar músculo: 10 a 20 series por semana</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-4 rounded-full bg-foreground/10" />Zona habitual para ganar músculo: 10 a 20 series por semana</span>
             </div>
             <p className="mt-2 text-xs text-muted">
               El músculo principal de cada ejercicio cuenta 1 serie y los secundarios, media.
@@ -179,7 +179,7 @@ export default async function GimnasioPage() {
                       <Link href={`/entrenamientos/gimnasio/${s.id}`} className="truncate hover:text-accent">{s.name}</Link>
                       {(() => {
                         const r = routineFor(s, plan.routines);
-                        return r && <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-xs text-muted">{r.routine.name}</span>;
+                        return r && <span className="shrink-0 rounded-full bg-foreground/5 px-2 py-0.5 text-xs text-muted">{r.routine.name}</span>;
                       })()}
                     </div>
                     <div className="truncate text-xs text-muted">
