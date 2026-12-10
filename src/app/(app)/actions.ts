@@ -169,6 +169,25 @@ export async function syncGarmin(_prev?: unknown): Promise<ActionResult> {
   return r.error ? { error: r.error } : { ok: true, message: r.message };
 }
 
+// ───────────── Actualizar todo (botón ↻ del Panel): Strava ya, Garmin a pedido ─────────────
+export async function syncAll(_prev?: unknown): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims) return { error: "Tenés que iniciar sesión." };
+  const [{ syncActivities }, { dispatchGarmin, garminSyncConfigured }] = await Promise.all([import("@/lib/strava"), import("@/lib/garminSync")]);
+  const { data: conn } = await supabase.from("strava_connections").select("athlete_id").maybeSingle();
+  const [s, g] = await Promise.all([
+    conn ? syncActivities(supabase) : Promise.resolve(null),
+    garminSyncConfigured() ? dispatchGarmin() : Promise.resolve(null),
+  ]);
+  revalidatePath("/", "layout");
+  const parts: string[] = [];
+  if (s) parts.push(s.error ? `Strava: ${s.error}` : s.imported ? `Strava: ${s.imported} actividades nuevas` : "Strava al día");
+  if (g) parts.push(g.error ? `Garmin: ${g.error}` : "Garmin actualizándose (2-3 min)");
+  else parts.push("Garmin se actualiza solo 2 veces por día");
+  return { ok: true, message: parts.join(" · "), garmin: !!g && !g.error };
+}
+
 export async function disconnectStrava() {
   const { disconnect } = await import("@/lib/strava");
   const supabase = await createClient();

@@ -1,11 +1,14 @@
 // Piezas visuales reutilizables: encabezado de página, tarjetas y estados vacíos.
 import type { ReactNode } from "react";
 
-export function PageHeader({ title, subtitle }: { title: string; subtitle: ReactNode }) {
+export function PageHeader({ title, subtitle, action }: { title: string; subtitle: ReactNode; action?: ReactNode }) {
   return (
-    <header className="mb-6">
-      <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{title}</h1>
-      <p className="mt-1 text-sm text-muted">{subtitle}</p>
+    <header className="mb-6 flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{title}</h1>
+        <p className="mt-1 text-sm text-muted">{subtitle}</p>
+      </div>
+      {action}
     </header>
   );
 }

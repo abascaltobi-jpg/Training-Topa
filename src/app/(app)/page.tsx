@@ -25,6 +25,7 @@ import { RecoveryLight } from "@/components/RecoveryLight";
 import { ExerciseProgress } from "@/components/ExerciseProgress";
 import { WeightProjection } from "@/components/WeightProjection";
 import { Alerts } from "@/components/Alerts";
+import { RefreshAll } from "@/components/RefreshAll";
 
 export default async function Home() {
   const supabase = await createClient(); // primero la sesión: esto hace que la página se arme al momento de entrar
@@ -93,7 +94,7 @@ export default async function Home() {
 
   return (
     <>
-      <PageHeader title="Panel" subtitle={<Today />} />
+      <PageHeader title="Panel" subtitle={<Today />} action={<RefreshAll />} />
       <Alerts alerts={alerts} />
 
       <div className="mb-3 grid gap-3 lg:grid-cols-2">
