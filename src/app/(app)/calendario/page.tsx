@@ -7,8 +7,8 @@ import { addDays, fmt, shortDate, todayISO, toNum } from "@/lib/format";
 import { loadGym } from "@/lib/gym";
 import { PHASE_KINDS, loadPlan, phaseOn, routineFor, weekdayOf } from "@/lib/plan";
 import { DAY_KINDS } from "@/lib/plan";
-import { dayText, effectiveDay, loadEvents, occurrences } from "@/lib/events";
-import { EventForm, EventList, MonthCalendar, type DayCell } from "@/components/CalendarBits";
+import { dayText, effectiveDay, loadEvents, loadOverrides, occurrences } from "@/lib/events";
+import { EventForm, EventList, MonthCalendar, MoveCell, MoveHandle, MoveProvider, ResetDay, type DayCell } from "@/components/CalendarBits";
 import { fmtDuration, isRide, isRun, sportLabel, weekStart } from "@/lib/training";
 import { WEEKDAYS } from "@/lib/types";
 import { saveWeekPlan } from "../actions";
@@ -38,18 +38,18 @@ export default async function CalendarioPage(props: PageProps<"/calendario">) {
     : Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const from = days[0], to = days.at(-1)!;
 
-  const [plan, { sessions }, { data: acts }, events] = await Promise.all([
+  const [plan, { sessions }, { data: acts }, events, overrides] = await Promise.all([
     loadPlan(supabase), loadGym(supabase),
     supabase.from("activities").select("id, name, sport_type, start_date_local, distance_m, moving_time_s")
       .gte("start_date_local", from).lt("start_date_local", addDays(to, 1)).order("start_date_local"),
-    loadEvents(supabase, from, to),
+    loadEvents(supabase, from, to), loadOverrides(supabase, from, to),
   ]);
   const occ = occurrences(events, from, to);
   const gymStrava = new Set(sessions.map((s) => s.stravaId).filter(Boolean));
   const routineName = (id: string | null) => plan.routines.find((r) => r.id === id)?.name;
 
   const cells = days.map((date) => {
-    const eff = effectiveDay(plan.week, occ, date);
+    const eff = effectiveDay(plan.week, occ, date, overrides);
     const p = { kind: eff.kind, label: eff.label, routineId: eff.routineId };
     const gym = sessions.filter((s) => s.date === date).map((s) => ({ s, r: routineFor(s, plan.routines) }));
     const other = (acts ?? []).filter((a) => String(a.start_date_local).slice(0, 10) === date && !gymStrava.has(a.id));
@@ -71,7 +71,7 @@ export default async function CalendarioPage(props: PageProps<"/calendario">) {
     phaseDot: c.phase ? PHASE_COLOR[c.phase.kind] : null,
     phaseLabel: c.phase ? `${c.phase.name} (${PHASE_KINDS[c.phase.kind].label.toLowerCase()})` : null,
     planText: dayText(c.eff, routineName), planHref: c.kind === "gym" && c.plan.routineId ? `/entrenamientos/rutinas/${c.plan.routineId}` : undefined,
-    rest: c.kind === "descanso", overridden: c.eff.overridden, events: evView(c),
+    rest: c.kind === "descanso", overridden: c.eff.overridden, moved: c.eff.moved, movedFrom: c.eff.movedFrom, events: evView(c),
     done: [
       ...c.gym.map(({ s, r }) => ({ text: r ? r.routine.name : "Gimnasio", detail: `${s.sets.length} series`, href: `/entrenamientos/gimnasio/${s.id}` })),
       ...c.other.map((a) => ({ text: sportLabel(a.sport_type), detail: toNum(a.distance_m) ? `${fmt((toNum(a.distance_m) ?? 0) / 1000)} km` : fmtDuration(a.moving_time_s) })),
@@ -122,12 +122,13 @@ export default async function CalendarioPage(props: PageProps<"/calendario">) {
         </p>
       )}
 
-      <div className="mb-6 grid gap-2 md:grid-cols-7">
+      <MoveProvider>
+      <div id="cal-grid" className="mb-6 grid scroll-mt-20 gap-2 md:grid-cols-7">
         {cells.map((c) => {
           const isToday = c.date === today;
           const planText = dayText(c.eff, routineName);
           return (
-            <div key={c.date} className={`rounded-xl border bg-panel p-3 text-sm ${isToday ? "border-accent/70" : "border-line"}`}>
+            <MoveCell key={c.date} date={c.date} className={`rounded-xl border bg-panel p-3 text-sm ${isToday ? "border-accent/70" : "border-line"}`}>
               <div className="flex items-baseline justify-between">
                 <span className={isToday ? "font-semibold text-accent" : "font-medium"}>{SHORT[weekdayOf(c.date)]} {shortDate(c.date).slice(0, -3)}</span>
                 {isToday && <span className="text-xs text-accent">hoy</span>}
@@ -138,8 +139,9 @@ export default async function CalendarioPage(props: PageProps<"/calendario">) {
                   {PHASE_KINDS[c.phase.kind].label}
                 </p>
               )}
-              <p className="mt-2 text-xs text-muted">Plan{c.eff.overridden ? " (evento)" : ""}</p>
+              <p className="mt-2 flex items-center justify-between text-xs text-muted">Plan{c.eff.overridden ? " (evento)" : ""}<MoveHandle date={c.date} compact /></p>
               <p>
+                {c.eff.moved && <span className="text-accent" title="Reacomodado">↔ </span>}
                 {c.kind === "gym" && c.plan?.routineId
                   ? <Link href={`/entrenamientos/rutinas/${c.plan.routineId}`} className="hover:text-accent">{planText}</Link>
                   : planText}
@@ -173,10 +175,13 @@ export default async function CalendarioPage(props: PageProps<"/calendario">) {
                   {c.status === "hecho" ? "✓ Cumplido" : c.status === "no" ? "✗ No se hizo" : "○ Pendiente"}
                 </p>
               )}
-            </div>
+              {c.eff.moved && <div className="mt-2"><ResetDay date={c.date} from={c.eff.movedFrom} /></div>}
+            </MoveCell>
           );
         })}
       </div>
+      <p className="-mt-4 mb-6 text-xs text-muted">Para reacomodar: arrastrá un día sobre otro, o tocá ↔ y después el día destino. Se intercambian.</p>
+      </MoveProvider>
 
       <Card title="Agregar evento" className="mb-6">
         <p className="mb-4 text-sm text-muted">Para algo puntual o que no está en la semana tipo: una carrera, fútbol los domingos, un día libre. Si marca &quot;reemplaza&quot;, ese día manda el evento (también para el objetivo de comida).</p>

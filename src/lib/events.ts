@@ -58,17 +58,34 @@ export function occurrences(events: CalEvent[], from: string, to: string): Occur
   return out.sort((a, b) => a.on.localeCompare(b.on) || (a.time ?? "").localeCompare(b.time ?? ""));
 }
 
-export type EffectiveDay = { kind: DayKind; label: string | null; routineId: string | null; events: Occurrence[]; overridden: boolean };
+export type Override = { day: string; kind: DayKind; routineId: string | null; label: string | null; movedFrom: string | null };
+export type Overrides = Map<string, Override>;
 
-/** Lo que toca un día: la semana tipo, o el primer evento que la reemplaza. */
-export function effectiveDay(week: (PlanDay | null)[], occ: Occurrence[], date: string): EffectiveDay {
+/** Días reacomodados (movidos desde otro día) entre from y to. */
+export async function loadOverrides(sb: SupabaseClient, from: string, to: string): Promise<Overrides> {
+  const { data } = await sb.from("plan_overrides").select("day, kind, routine_id, label, moved_from").gte("day", from).lte("day", to);
+  return new Map((data ?? []).map((r) => [r.day as string, { day: r.day, kind: r.kind, routineId: r.routine_id, label: r.label, movedFrom: r.moved_from }]));
+}
+
+export type EffectiveDay = {
+  kind: DayKind; label: string | null; routineId: string | null; events: Occurrence[];
+  /** Lo manda un evento (no la semana tipo). */
+  overridden: boolean;
+  /** Se movió desde otro día (reacomodado). */
+  movedFrom: string | null; moved: boolean;
+};
+
+/** Lo que toca un día: lo reacomodado > el primer evento que reemplaza el plan > la semana tipo. */
+export function effectiveDay(week: (PlanDay | null)[], occ: Occurrence[], date: string, overrides: Overrides = new Map()): EffectiveDay {
   const events = occ.filter((o) => o.on === date);
+  const ov = overrides.get(date);
+  if (ov) return { kind: ov.kind, label: ov.label, routineId: ov.routineId, events, overridden: false, movedFrom: ov.movedFrom, moved: true };
   const over = events.find((e) => e.replacesPlan);
   if (over) {
-    return { kind: EVENT_KINDS[over.kind].day, label: over.title, routineId: over.kind === "gym" ? over.routineId : null, events, overridden: true };
+    return { kind: EVENT_KINDS[over.kind].day, label: over.title, routineId: over.kind === "gym" ? over.routineId : null, events, overridden: true, movedFrom: null, moved: false };
   }
   const p = week[weekdayOf(date)];
-  return { kind: p?.kind ?? "descanso", label: p?.label ?? null, routineId: p?.routineId ?? null, events, overridden: false };
+  return { kind: p?.kind ?? "descanso", label: p?.label ?? null, routineId: p?.routineId ?? null, events, overridden: false, movedFrom: null, moved: false };
 }
 
 /** Texto corto de lo que toca (para el calendario y Claude). */

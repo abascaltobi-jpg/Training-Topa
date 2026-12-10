@@ -396,3 +396,61 @@ export async function skipEventDay(fd: FormData) {
   await supabase.from("calendar_events").update({ skip_dates: [...new Set([...(data.skip_dates ?? []), day])] }).eq("id", eid);
   CAL.forEach((p) => revalidatePath(p));
 }
+
+// ───────────── Reacomodar: mover lo de un día a otro (intercambia los dos días) ─────────────
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+export async function movePlan(from: string, to: string): Promise<ActionResult> {
+  if (!ISO.test(from) || !ISO.test(to)) return { error: "Fecha no válida." };
+  if (from === to) return { ok: true };
+  const supabase = await createClient();
+  const { data: claims } = await supabase.auth.getClaims();
+  if (!claims?.claims) return { error: "Tenés que iniciar sesión." };
+  const [{ loadPlan }, ev] = await Promise.all([import("@/lib/plan"), import("@/lib/events")]);
+  const lo = from < to ? from : to, hi = from < to ? to : from;
+  const [plan, events, ov] = await Promise.all([loadPlan(supabase), ev.loadEvents(supabase, lo, hi), ev.loadOverrides(supabase, lo, hi)]);
+  const occ = ev.occurrences(events, lo, hi);
+  const A = ev.effectiveDay(plan.week, occ, from, ov), B = ev.effectiveDay(plan.week, occ, to, ov);
+
+  // Un evento que manda ese día se mueve como evento (los que se repiten: se saltea ese día y se copia al otro).
+  const moveEvents = async (src: string, dst: string, d: typeof A) => {
+    for (const e of d.events.filter((x) => x.replacesPlan)) {
+      if (!e.repeatWeekly) {
+        await supabase.from("calendar_events").update({ event_date: dst }).eq("id", e.id);
+      } else {
+        await supabase.from("calendar_events").update({ skip_dates: [...new Set([...e.skipDates, src])] }).eq("id", e.id);
+        await supabase.from("calendar_events").insert({
+          event_date: dst, title: e.title, kind: e.kind, start_time: e.time, replaces_plan: true, routine_id: e.routineId, notes: e.notes,
+        });
+      }
+    }
+  };
+  // Si lo que queda en un día es igual a su semana tipo, no hace falta guardarlo como reacomodado.
+  const sameAsTemplate = (day: string, d: typeof A) => {
+    const t = plan.week[new Date(`${day}T12:00:00Z`).getUTCDay()];
+    return !!t && t.kind === d.kind && (t.routineId ?? null) === (d.routineId ?? null) && (t.label ?? null) === (d.label ?? null)
+      && !occ.some((o) => o.on === day && o.replacesPlan);
+  };
+  const place = async (day: string, d: typeof A, origin: string) => {
+    if (sameAsTemplate(day, d)) return supabase.from("plan_overrides").delete().eq("day", day);
+    return supabase.from("plan_overrides").upsert(
+      { day, kind: d.kind, routine_id: d.routineId, label: d.label, moved_from: d.movedFrom && d.movedFrom === day ? null : origin },
+      { onConflict: "user_id,day" });
+  };
+
+  if (A.overridden) { await moveEvents(from, to, A); await supabase.from("plan_overrides").delete().eq("day", to); }
+  else { const r = await place(to, A, from); if (r.error) return { error: r.error.message }; }
+  if (B.overridden) { await moveEvents(to, from, B); await supabase.from("plan_overrides").delete().eq("day", from); }
+  else { const r = await place(from, B, to); if (r.error) return { error: r.error.message }; }
+
+  CAL.forEach((p) => revalidatePath(p));
+  return { ok: true };
+}
+
+/** Deshace lo reacomodado en un día: vuelve a lo de la semana tipo (o al evento). */
+export async function resetDay(fd: FormData) {
+  const day = String(fd.get("date") ?? "");
+  if (!ISO.test(day)) return;
+  const supabase = await createClient();
+  await supabase.from("plan_overrides").delete().eq("day", day);
+  CAL.forEach((p) => revalidatePath(p));
+}
