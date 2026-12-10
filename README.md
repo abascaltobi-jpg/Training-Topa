@@ -10,7 +10,7 @@ App web para seguir entrenamientos, alimentación y evolución física.
 3. ✅ Conexión con Strava
 4. ✅ Conexión con Garmin: recuperación (sueño, HRV, FC en reposo, Body Battery) y gimnasio (series, músculos, récords)
 5. ✅ Rutinas, calendario y objetivos (fases, sugerencia de peso, plan contra lo hecho)
-6. Análisis de alto rendimiento (ACWR, fatiga/forma, informes)
+6. ✅ Análisis de alto rendimiento: carga (ACWR, estado físico, fatiga y forma) e informe semanal imprimible
 7. Usuario y contraseña, seguridad y uso desde el celular
 
 ## Conectar con Claude (entrenador)

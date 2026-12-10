@@ -11,6 +11,8 @@ import { syncIfStale } from "@/lib/strava";
 import { fmtDuration, isRun, weekStart } from "@/lib/training";
 import { loadRecovery, readiness } from "@/lib/recovery";
 import { loadGym } from "@/lib/gym";
+import { acwrZone, loadActivities, loadSeries } from "@/lib/load";
+import { LEVEL_UI } from "@/components/RecoveryLight";
 import { DAY_KINDS, PHASE_KINDS, daysBetween, exerciseLabel, kindForToday, loadPlan, phaseOn, routineFor, suggest } from "@/lib/plan";
 import { muscleWeeks } from "@/lib/muscleWeek";
 import { projectWeight } from "@/lib/projection";
@@ -38,7 +40,9 @@ export default async function Home() {
     supabase.from("strava_connections").select("athlete_id").maybeSingle(),
     loadRecovery(supabase, addDays(today, -40)),
   ]);
-  const [plan, gym] = await Promise.all([loadPlan(supabase), loadGym(supabase)]);
+  const [plan, gym, loadActs] = await Promise.all([loadPlan(supabase), loadGym(supabase), loadActivities(supabase)]);
+  const loadNow = loadSeries(loadActs, today).at(-1);
+  const acwr = acwrZone(loadNow?.acwr ?? null);
 
   // Hoy
   const todayPlan = plan.week[weekday];
@@ -161,7 +165,10 @@ export default async function Home() {
           <Stat label="HRV anoche" value={rec.at(-1)?.hrv != null ? String(rec.at(-1)!.hrv) : "—"} unit="ms"
             hint={ready ? `${ready.verdict.title} · ver recuperación` : "Se sincroniza desde Garmin"} />
         </Link>
-        <Stat label="ACWR" value="—" hint="Se calcula en la etapa 6" />
+        <Link href="/entrenamientos/carga" className="rounded-xl transition-colors hover:bg-foreground/[0.02]">
+          <Stat label="ACWR" value={loadNow?.acwr != null ? fmt(loadNow.acwr, 2) : "—"}
+            hint={acwr ? `${LEVEL_UI[acwr.level].icon} ${acwr.label} · ver carga` : "Faltan 4 semanas de datos"} />
+        </Link>
       </div>
 
       <div className="mb-6">

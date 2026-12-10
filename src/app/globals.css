@@ -56,6 +56,8 @@
   --prot: #10b981;     /* proteínas (verde): la prioritaria */
   --trend: #14b8a6;    /* media móvil del peso (teal) */
   --over: #ef4444;     /* exceso */
+  --fit: #0d9488;      /* estado físico (carga crónica) */
+  --fatigue: #ea580c;  /* fatiga (carga aguda) */
   --st-ok: #10b981; --st-low: #f59e0b; --st-high: #ef4444; /* en rango / bajo / exceso (marcas, no texto) */
 }
 
@@ -72,6 +74,8 @@
   --color-prot: var(--prot);
   --color-trend: var(--trend);
   --color-over: var(--over);
+  --color-fit: var(--fit);
+  --color-fatigue: var(--fatigue);
   --color-st-ok: var(--st-ok);
   --color-st-low: var(--st-low);
   --color-st-high: var(--st-high);
@@ -108,4 +112,10 @@ body {
   .btn-ghost {
     @apply rounded-lg px-3 py-1.5 text-sm text-muted transition-colors hover:bg-white/5 hover:text-foreground;
   }
+}
+
+/* Impresión / PDF del informe: fondo blanco, sin menú, sin cortar tarjetas al medio */
+@media print {
+  :root, [data-theme] { --background: #fff; --panel: #fff; --foreground: #111; --muted: #555; --line: #ddd; }
+  section { break-inside: avoid; }
 }

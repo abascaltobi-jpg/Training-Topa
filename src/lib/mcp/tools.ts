@@ -13,6 +13,8 @@ import {
 import { HRV_STATUS, loadRecovery, readiness } from "@/lib/recovery";
 import { fmtPace, sportLabel, weekStart } from "@/lib/training";
 import { MEAL_TYPES } from "@/lib/types";
+import { acwrZone, formZone, loadActivities, loadSeries } from "@/lib/load";
+import { weeklyReport } from "@/lib/report";
 
 const DAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const MEAL_VALUES = MEAL_TYPES.map((m) => m.value) as [string, ...string[]];
@@ -234,6 +236,38 @@ export function registerTools(server: McpServer, sb: SupabaseClient) {
   });
 
   // ───────────── Carga ─────────────
+  server.registerTool("ver_carga", {
+    title: "Ver carga de entrenamiento",
+    description: "Carga de entrenamiento (Esfuerzo relativo de Strava, sale del pulso): ACWR (carga de 7 días ÷ promedio semanal de 28 días; 0,8–1,3 es el punto justo, más de 1,5 es riesgo), estado físico (42 días), fatiga (7 días) y forma, día por día y por semana. Ojo: el gimnasio suma poca carga porque el pulso sube poco.",
+    inputSchema: { dias: z.number().int().min(7).max(365).optional().describe("Cuántos días mostrar día por día (por defecto 28).") },
+    annotations: { readOnlyHint: true },
+  }, async (a) => {
+    const today = todayISO();
+    const acts = await loadActivities(sb);
+    const s = loadSeries(acts, today);
+    const now = s.at(-1);
+    if (!now) return ok({ aviso: "No hay actividades de Strava." });
+    const n = a.dias ?? 28;
+    return ok({
+      hoy: { acwr: round(now.acwr, 2), zona: acwrZone(now.acwr)?.label ?? null, carga_7_dias: Math.round(now.acute), promedio_semanal_28_dias: round(now.chronic, 0),
+        estado_fisico: round(now.ctl, 0), fatiga: round(now.atl, 0), forma: round(now.tsb, 0), forma_zona: formZone(now.tsb, now.ctl).label },
+      por_dia: s.slice(-n).map((d) => ({ fecha: d.date, carga: Math.round(d.load), acwr: round(d.acwr, 2), estado_fisico: round(d.ctl, 0), fatiga: round(d.atl, 0), forma: round(d.tsb, 0) })),
+      actividades: acts.filter((x) => x.date > addDays(today, -n)).map((x) => ({ fecha: x.date, deporte: sportLabel(x.sport), nombre: x.name, minutos: Math.round(x.minutes), km: round(x.km, 1), carga: x.load, estimada: x.estimated })),
+    });
+  });
+
+  server.registerTool("ver_informe_semanal", {
+    title: "Ver informe semanal",
+    description: "Informe de una semana (lunes a domingo): entrenamiento y carga, gimnasio (series por grupo, récords), alimentación vs objetivo, peso, recuperación, conclusiones automáticas y lo que viene la semana siguiente. Comparado con la semana anterior.",
+    inputSchema: { semana: isoDate.optional().describe("Cualquier día de la semana a informar. Por defecto, la última semana completa.") },
+    annotations: { readOnlyHint: true },
+  }, async (a) => {
+    const today = todayISO();
+    const start = a.semana ? weekStart(a.semana) : addDays(weekStart(today), -7);
+    if (start > today) return fail("Esa semana todavía no empezó.");
+    return ok(await weeklyReport(sb, start, today));
+  });
+
   server.registerTool("cargar_comida", {
     title: "Cargar comida",
     description: "Registra una comida. Si el usuario no da calorías ni macros, estimalos vos a partir de lo que comió (y aclaráselo). Antes de cargar, mostrale el resumen.",

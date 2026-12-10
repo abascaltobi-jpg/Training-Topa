@@ -27,7 +27,7 @@ function SidebarLive() {
 }
 function SidebarView({ pathname }: { pathname: string }) {
   return (
-    <aside className="hidden md:flex md:w-60 shrink-0 flex-col border-r border-line bg-panel px-3 py-6">
+    <aside className="print:hidden hidden md:flex md:w-60 shrink-0 flex-col border-r border-line bg-panel px-3 py-6">
       <Link href="/" className="mb-8 flex items-center gap-2 px-3">
         <Logo />
         <span className="text-lg font-semibold tracking-tight">Training Topa</span>
@@ -63,12 +63,12 @@ function BottomNavLive() {
 }
 function BottomNavView({ pathname }: { pathname: string }) {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-6 border-t border-line bg-panel/95 backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]">
+    <nav className="print:hidden fixed inset-x-0 bottom-0 z-10 grid grid-cols-7 border-t border-line bg-panel/95 backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]">
       {NAV_ITEMS.map((item) => {
         const active = isActive(pathname, item.href);
         return (
           <Link key={item.href} href={item.href}
-            className={`flex flex-col items-center gap-1 py-2 text-[10px] ${active ? "text-accent" : "text-muted"}`}>
+            className={`flex flex-col items-center gap-1 py-2 text-[9.5px] ${active ? "text-accent" : "text-muted"}`}>
             <Icon name={item.icon} />
             <span className="truncate max-w-full px-1">{item.label}</span>
           </Link>
@@ -81,7 +81,7 @@ function BottomNavView({ pathname }: { pathname: string }) {
 /** Barra superior en el celular: logo + cerrar sesión. */
 export function MobileTopBar() {
   return (
-    <header className="flex items-center justify-between border-b border-line px-4 py-2 md:hidden">
+    <header className="print:hidden flex items-center justify-between border-b border-line px-4 py-2 md:hidden">
       <Link href="/" className="flex items-center gap-2">
         <Logo size="sm" />
         <span className="font-semibold tracking-tight">Training Topa</span>
