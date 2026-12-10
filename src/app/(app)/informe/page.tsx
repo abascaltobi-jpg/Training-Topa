@@ -54,7 +54,8 @@ export default async function InformePage(props: PageProps<"/informe">) {
 
   return (
     <>
-      <PageHeader title="Informe semanal" subtitle={`Del ${dm(r.semana.desde)} al ${dm(r.semana.hasta)}${r.semana.enCurso ? " · semana en curso" : ""}${r.fase ? ` · ${r.fase}` : ""}`} />
+      <PageHeader title="Informe semanal" subtitle={`Del ${dm(r.semana.desde)} al ${dm(r.semana.hasta)}${r.semana.enCurso ? " · semana en curso" : ""}${r.fase ? ` · ${r.fase}` : ""}`}
+        action={<Link href="/informe/nutricionista" className="btn-ghost shrink-0 text-accent print:hidden">Para la nutricionista →</Link>} />
       <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
         <Link href={`/informe?semana=${addDays(start, -7)}`} className="btn-ghost" aria-label="Semana anterior">← Anterior</Link>
         {start < thisWeek && <Link href={`/informe?semana=${addDays(start, 7)}`} className="btn-ghost">Siguiente →</Link>}

@@ -480,3 +480,12 @@ export async function saveWeightGoal(_prev: ActionResult, fd: FormData): Promise
     return supabase.from("nutrition_plan").upsert({ target_weight_kg: target, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
   });
 }
+
+// ───────────── Notas para la nutricionista ─────────────
+export async function saveShareNotes(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(["/informe/nutricionista"], async () => {
+    const notes = String(fd.get("share_notes") ?? "").trim().slice(0, 2000) || null;
+    const supabase = await createClient();
+    return supabase.from("nutrition_plan").upsert({ share_notes: notes, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  });
+}

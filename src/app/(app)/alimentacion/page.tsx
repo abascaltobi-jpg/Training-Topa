@@ -70,7 +70,8 @@ export default async function AlimentacionPage(props: PageProps<"/alimentacion">
 
   return (
     <>
-      <PageHeader title="Nutrición" subtitle="Comidas, calorías y macronutrientes" />
+      <PageHeader title="Nutrición" subtitle="Comidas, calorías y macronutrientes"
+        action={<Link href="/informe/nutricionista" className="btn-ghost shrink-0 text-accent">Informe para nutricionista →</Link>} />
       <Tabs items={ALIMENTACION_TABS} active="/alimentacion" />
 
       <div className="mb-4 flex items-center gap-2">

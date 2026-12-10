@@ -52,7 +52,7 @@ export function WeightTrend({ raw, goalDown = true, target }: { raw: Raw[]; goal
         <Chip d={delta(7)} days={7} big goalDown={goalDown} />
         <Chip d={delta(30)} days={30} goalDown={goalDown} />
       </div>
-      <div className="mb-2 flex gap-1 text-xs" role="group" aria-label="Rango">
+      <div className="mb-2 flex gap-1 text-xs print:hidden" role="group" aria-label="Rango">
         {RANGES.map((r) => (
           <button key={r.d} type="button" onClick={() => setRange(r.d)} aria-pressed={range === r.d}
             className={`rounded-full px-2.5 py-1 ${range === r.d ? "bg-foreground/10 font-medium" : "text-muted hover:bg-foreground/5"}`}>{r.l}</button>
@@ -95,7 +95,7 @@ export function WeightTrend({ raw, goalDown = true, target }: { raw: Raw[]; goal
         <span className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 bg-trend" />Media 7 días</span>
         {showTarget && <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t border-dashed border-muted" />Meta</span>}
         {target != null && !showTarget && <span>Meta {nf(target)} kg (fuera del rango del gráfico)</span>}
-        <span>Tocá o pasá el dedo por el gráfico para ver cada día</span>
+        <span className="print:hidden">Tocá o pasá el dedo por el gráfico para ver cada día</span>
       </p>
     </div>
   );
